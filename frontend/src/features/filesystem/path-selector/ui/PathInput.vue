@@ -74,11 +74,14 @@
     settings.value.history = history.value.filter((_, i) => i !== index)
   }
 
-  const handleBlur = () => {
-    // Delay hiding to allow click on history item
-    setTimeout(() => {
-      showHistory.value = false
-    }, 200)
+  // The popup follows clicks and typing as well as focus: after a submit the field keeps focus,
+  // so a second click fires no `focus` event.
+  const openHistory = () => {
+    showHistory.value = true
+  }
+
+  const closeHistory = () => {
+    showHistory.value = false
   }
 </script>
 
@@ -90,9 +93,12 @@
         type="text"
         placeholder="Enter path to playlists folder and press Enter..."
         class="w-full px-4 py-2 text-white bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500"
-        @focus="showHistory = true"
-        @blur="handleBlur"
-        @keydown.enter="submitPath" />
+        @focus="openHistory"
+        @click="openHistory"
+        @input="openHistory"
+        @blur="closeHistory"
+        @keydown.enter="submitPath"
+        @keydown.esc="closeHistory" />
 
       <JustButton
         label="Browse for a folder"
@@ -101,10 +107,11 @@
       </JustButton>
     </div>
 
-    <!-- History Popup -->
+    <!-- History Popup: mousedown.prevent keeps focus in the field while picking, removing or scrolling -->
     <div
       v-if="showHistory && history.length > 0"
-      class="absolute z-9999 w-full mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-lg max-h-60 overflow-y-auto">
+      class="absolute z-9999 w-full mt-1 bg-gray-800 border border-gray-700 rounded-lg shadow-lg max-h-60 overflow-y-auto"
+      @mousedown.prevent>
       <ul>
         <li
           v-for="(item, index) in history"

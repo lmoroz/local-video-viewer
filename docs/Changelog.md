@@ -2,6 +2,17 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.2.1] — 2026-12-12 19:13
+
+### Fixed
+
+- The path history popup did not reopen on a second click in the path field ([#22](https://github.com/lmoroz/local-video-viewer/issues/22)): it opened only on focus, and after a folder was opened from the history or with `Enter` the field kept focus. The popup now also opens on a click in the field and on typing, and `Escape` hides it.
+- Removing an entry from the path history closed the popup: picking, removing and scrolling inside the popup no longer take focus from the path field.
+
+### Changed
+
+- Version 2.2.1 in `frontend/package.json` and `build/config.yml`.
+
 ## [2.2.0] — 2026-12-12 18:04
 
 ### Added

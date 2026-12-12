@@ -149,7 +149,7 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
   - **`JustButton`**: Generic button component; `label` is the text and the tooltip, the default slot replaces the text (an icon).
   - **`StickyHeader`**: Unified sticky header for pages.
 - **`features`**: Specific user scenarios.
-  - **`PathInput`**: Choosing the library folder: path field (`Enter` opens the path), path history popup, browse button (`DialogService.PickFolder`).
+  - **`PathInput`**: Choosing the library folder: path field (`Enter` opens the path), path history popup (opens on focus, click or typing, `Escape` hides it), browse button (`DialogService.PickFolder`).
   - **`SearchInput`**: Global search.
 - **`entities`**: Business logic and data models.
   - **`useSettings`**: `useStorage`-based settings (volume, path history, sorting, progress).
