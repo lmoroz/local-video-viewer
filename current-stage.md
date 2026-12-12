@@ -42,6 +42,7 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 ## Current functionality
 
 - View the list of playlists in the selected folder.
+- **Choosing the library folder**: the native folder dialog (button next to the path field), a typed or pasted path confirmed with `Enter`, or an entry of the path history.
 - Tabs on the main page: Playlists, Videos, Search.
 - **Advanced grouping and sorting**:
   - Sort playlists and videos (by date, author).
@@ -133,7 +134,7 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 - **`internal/search`**: query parsing, scoring (phrase 100, word 50, stem 30, substring 10), ranking (score, upload date, en-US collation). Stemming keeps exact parity with the former Node backend.
 - **`internal/api`**: `/api/playlists`, `/api/playlist/{id}`, `DELETE /api/playlist/{id}/cache`, `/api/videos`, `/api/search`, `/api/file`. Files are served only for absolute paths inside libraries scanned in the current session.
   - Media server: `127.0.0.1`, random port, random per-run path token, `Host` check, GET/HEAD only. If it cannot start, `/api/file` serves files itself in 2 MB ranges.
-- **`internal/desktop`**: `WindowOptions` (frameless, translucent, acrylic, 1280×800) and `WindowService.OpenWindow(route)`, which accepts in-app paths only.
+- **`internal/desktop`**: `WindowOptions` (frameless, translucent, acrylic, 1280×800) and two bound services: `WindowService.OpenWindow(route)`, which accepts in-app paths only, and `DialogService.PickFolder(startDir)`, the native folder dialog over the calling window (returns `""` when nothing was chosen).
 - **`main.go`**: resolves the data folders and wires everything; shutdown (media server, cache flush) runs both in `OnShutdown` and after `app.Run()` returns.
 
 ### Frontend (FSD Architecture)
@@ -145,10 +146,10 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
   - **`PlaylistSidebar`**: Sidebar with a list of videos.
   - **`WindowTitleBar`**: Custom title bar (Wails runtime window controls, `--wails-draggable`).
   - **`HomeButton`**: Navigation button to return to the home page.
-  - **`JustButton`**: Generic button component.
+  - **`JustButton`**: Generic button component; `label` is the text and the tooltip, the default slot replaces the text (an icon).
   - **`StickyHeader`**: Unified sticky header for pages.
 - **`features`**: Specific user scenarios.
-  - **`PathInput`**: Entering the path to the library folder.
+  - **`PathInput`**: Choosing the library folder: path field (`Enter` opens the path), path history popup, browse button (`DialogService.PickFolder`).
   - **`SearchInput`**: Global search.
 - **`entities`**: Business logic and data models.
   - **`useSettings`**: `useStorage`-based settings (volume, path history, sorting, progress).
@@ -167,6 +168,8 @@ Facts about Wails v3.1.0 / WebView2 on Windows that shaped the code; each was fo
 - **`OnShutdown` does not run when the last window closes**; only `App.Quit()` triggers it. `main.go` also runs shutdown after `app.Run()` returns.
 - **`target="_blank"` is not handled** by Wails: WebView2 would open a bare popup. External links go to `Browser.OpenURL`.
 - **Every exported method of a bound service becomes a frontend binding**, with models for its parameter types. Services stay minimal and use `application.Get()`.
+- **A cancelled file dialog is an error** on Windows: `PromptForSingleSelection` returns `cancelled by user` (the error value sits in an internal Wails package), and the JS runtime's `Dialogs.OpenFile` rejects the same way. **A start folder that does not exist makes the dialog fail to open.** `DialogService.PickFolder` checks the start folder itself and maps every failure to `""`, logging the ones that are not a cancellation.
+- **A bound method learns its window from the context**: with `ctx context.Context` as the first parameter (left out of the binding), `ctx.Value(application.WindowKey)` is the calling window; `AttachToWindow` makes the dialog modal to it.
 - **`wails3 dev` proxies to tcp4 `127.0.0.1`**, while Vite's default `localhost` may bind `::1` only; `vite.config.js` pins `127.0.0.1:9245`.
 - **`wails3 update build-assets`** recreates `build/darwin|ios|linux` on every run (they are gitignored), and `wails3 generate icons` needs `-macfilename ""` on a Windows-only layout.
 - **The console shows a `404` for `/wails/custom.js`**: an optional hook the Wails runtime always requests; the path is handled by Wails itself.
