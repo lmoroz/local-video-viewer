@@ -3,6 +3,7 @@
   import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
   import api from '@/shared/api'
   import { settings, viewOptions } from '@/entities/settings/model/useSettings'
+  import { normalizePath } from '@/shared/lib/libraryPath'
 
   defineOptions({
     name: 'HomePage'
@@ -279,7 +280,8 @@
   )
 
   onMounted(async () => {
-    const savedPath = settings.value.lastPath
+    // A path saved by an earlier version may be in another spelling.
+    const savedPath = normalizePath(settings.value.lastPath)
     if (savedPath) {
       currentPath.value = savedPath
       await loadPlaylists(savedPath)

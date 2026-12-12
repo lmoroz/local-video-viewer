@@ -1,7 +1,10 @@
 <script setup>
-  import { ref, onMounted, watch } from 'vue'
+  import { ref, computed, onMounted, watch } from 'vue'
   import { DialogService } from '@bindings/github.com/lmoroz/local-video-viewer/internal/desktop'
   import { settings } from '@/entities/settings/model/useSettings'
+  import { normalizePath, uniquePaths } from '@/shared/lib/libraryPath'
+
+  const HISTORY_LIMIT = 10
 
   const props = defineProps({
     modelValue: {
@@ -14,12 +17,12 @@
 
   const localPath = ref(props.modelValue)
   const showHistory = ref(false)
-  const history = ref([])
+  const history = computed(() => settings.value.history ?? [])
 
   onMounted(() => {
-    if (settings.value.history) {
-      history.value = settings.value.history
-    }
+    // History saved by earlier versions may hold one folder in several spellings.
+    const cleaned = uniquePaths(history.value)
+    if (cleaned.join('\n') !== history.value.join('\n')) settings.value.history = cleaned
   })
 
   watch(
@@ -30,27 +33,20 @@
   )
 
   const submitPath = () => {
-    if (!localPath.value.trim()) return
+    const path = normalizePath(localPath.value)
+    if (!path) return
 
-    emit('update:modelValue', localPath.value)
-    emit('search', localPath.value)
+    localPath.value = path
+    emit('update:modelValue', path)
+    emit('search', path)
 
-    addToHistory(localPath.value)
+    addToHistory(path)
     showHistory.value = false
   }
 
+  // The newest spelling of a folder goes first and replaces its older ones.
   const addToHistory = path => {
-    // Remove if exists to move to top
-    const index = history.value.indexOf(path)
-    if (index > -1) {
-      history.value.splice(index, 1)
-    }
-    history.value.unshift(path)
-    // Limit to 10 items
-    if (history.value.length > 10) {
-      history.value.pop()
-    }
-    settings.value.history = history.value
+    settings.value.history = uniquePaths([path, ...history.value]).slice(0, HISTORY_LIMIT)
   }
 
   const openPath = path => {
@@ -65,7 +61,7 @@
     if (browsing) return
     browsing = true
     try {
-      const picked = await DialogService.PickFolder(localPath.value.trim())
+      const picked = await DialogService.PickFolder(normalizePath(localPath.value))
       if (picked) openPath(picked)
     } catch (err) {
       console.error('[PickFolder]', err)
@@ -75,8 +71,7 @@
   }
 
   const removeFromHistory = index => {
-    history.value.splice(index, 1)
-    settings.value.history = history.value
+    settings.value.history = history.value.filter((_, i) => i !== index)
   }
 
   const handleBlur = () => {
