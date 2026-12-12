@@ -1,5 +1,6 @@
 <script setup>
   import { ref, onMounted, watch } from 'vue'
+  import { DialogService } from '@bindings/github.com/lmoroz/local-video-viewer/internal/desktop'
   import { settings } from '@/entities/settings/model/useSettings'
 
   const props = defineProps({
@@ -52,9 +53,25 @@
     settings.value.history = history.value
   }
 
-  const selectHistory = path => {
+  const openPath = path => {
     localPath.value = path
     submitPath()
+  }
+
+  let browsing = false
+
+  // The native dialog is modal to this window; the flag covers the moment before it appears.
+  const browseFolder = async () => {
+    if (browsing) return
+    browsing = true
+    try {
+      const picked = await DialogService.PickFolder(localPath.value.trim())
+      if (picked) openPath(picked)
+    } catch (err) {
+      console.error('[PickFolder]', err)
+    } finally {
+      browsing = false
+    }
   }
 
   const removeFromHistory = index => {
@@ -76,15 +93,17 @@
       <input
         v-model="localPath"
         type="text"
-        placeholder="Enter path to playlists folder..."
+        placeholder="Enter path to playlists folder and press Enter..."
         class="w-full px-4 py-2 text-white bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500"
         @focus="showHistory = true"
         @blur="handleBlur"
         @keydown.enter="submitPath" />
 
       <JustButton
-        @click="submitPath"
-        label="Go" />
+        label="Browse for a folder"
+        @click="browseFolder">
+        <i class="bi bi-folder2-open text-lg" />
+      </JustButton>
     </div>
 
     <!-- History Popup -->
@@ -98,7 +117,7 @@
           class="flex text-gray-300 items-center hover:bg-gray-700">
           <div
             class="px-4 py-2 cursor-pointer truncate w-100 flex-grow"
-            @mousedown.prevent="selectHistory(item)">
+            @mousedown.prevent="openPath(item)">
             {{ item }}
           </div>
           <button
