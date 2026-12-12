@@ -5,11 +5,17 @@
       required: true
     }
   })
+
+  // Declared so the listener is not also applied to the root element (it would fire twice per click).
+  defineEmits(['click'])
 </script>
 
 <template>
   <div class="flex items-center justify-center perspective-1000">
     <button
+      type="button"
+      :title="label"
+      :aria-label="label"
       @click="$emit('click')"
       class="group relative h-10 w-10 cursor-pointer border-none bg-transparent p-0 outline-none transform-3d transition-all duration-300 ease-out hover:rotate-x-12 hover:rotate-y-12 active:scale-95">
       <!-- Shadow/Depth Layer -->
@@ -22,7 +28,7 @@
       <!-- Main Body Layer -->
       <div
         class="absolute inset-0 flex overflow-hidden items-center justify-center rounded-lg bg-gradient-to-br from-blue-600 to-blue-700 text-sm font-bold text-white shadow-inner border border-white/20 transition-all duration-300 transform-3d translate-z-0 group-hover:translate-z-4 group-hover:shadow-[0_0_15px_rgba(59,130,246,0.5)]">
-        {{ label }}
+        <slot>{{ label }}</slot>
 
         <!-- Shine Effect -->
         <div
