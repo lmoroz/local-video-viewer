@@ -42,7 +42,7 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 ## Current functionality
 
 - View the list of playlists in the selected folder.
-- **Choosing the library folder**: the native folder dialog (button next to the path field), a typed or pasted path confirmed with `Enter`, or an entry of the path history.
+- **Choosing the library folder**: the native folder dialog (button next to the path field), a typed or pasted path confirmed with `Enter`, or an entry of the path history. Paths are normalized (quotes, separators, drive letter), so one folder is one history entry whatever its spelling.
 - Tabs on the main page: Playlists, Videos, Search.
 - **Advanced grouping and sorting**:
   - Sort playlists and videos (by date, author).
@@ -155,7 +155,7 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
   - **`useSettings`**: `useStorage`-based settings (volume, path history, sorting, progress).
 - **`shared`**: Reusable infrastructure code.
   - **`api`**: Axios client on relative `/api` URLs.
-  - **`lib`**: Formatting utilities, animations, `useMuddleClickHandler` (new window), `useExternalLinks` (system browser).
+  - **`lib`**: Formatting utilities, animations, `useMuddleClickHandler` (new window), `useExternalLinks` (system browser), `libraryPath` (one text form of a Windows folder path, case-insensitive de-duplication of path lists).
 
 ## Platform quirks
 

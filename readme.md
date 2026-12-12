@@ -118,7 +118,9 @@ A detailed description of the current state of the project and architecture
    when the focus is on the input field. A typed or pasted path is opened
    with `Enter`. The button next to the field opens the system folder
    selection dialog; the chosen folder is opened right away and added to
-   the history.
+   the history. Paths are normalized (quotes from "Copy as path", slashes,
+   trailing separator, drive letter case), so a folder appears in the
+   history once, whatever way it was entered.
 2. **Interface tabs**:
    - **Playlists**: List of playlists (folders).
    - **Videos**: List of all video files in the selected directory (including
