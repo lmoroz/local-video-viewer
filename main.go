@@ -58,7 +58,10 @@ func main() {
 	app := application.New(application.Options{
 		Name:        appdata.AppName,
 		Description: "Local Video Viewer",
-		Services:    []application.Service{application.NewService(&desktop.WindowService{})},
+		Services: []application.Service{
+			application.NewService(&desktop.WindowService{}),
+			application.NewService(&desktop.DialogService{}),
+		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
 			Middleware: server.Middleware,

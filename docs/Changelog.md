@@ -2,6 +2,28 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.2.0] — 2026-12-12 18:04
+
+### Added
+
+- Folder picker for the library path ([#19](https://github.com/lmoroz/local-video-viewer/issues/19)): the button next to the path field on the home page opens the native folder selection dialog. The chosen folder is loaded right away and added to the path history; cancelling changes nothing. The dialog starts in the folder from the path field when it exists and is modal to the window it was opened from.
+- `DialogService.PickFolder` in `internal/desktop` (a second bound service).
+
+### Changed
+
+- Version 2.2.0 in `frontend/package.json` and `build/config.yml` (exe metadata and installer).
+- A library path is brought to one form before it is opened and stored ([#21](https://github.com/lmoroz/local-video-viewer/issues/21)): surrounding whitespace and quotes removed (Explorer's "Copy as path"), backslashes as separators, no repeated or trailing separators, upper-case drive letter. The path field shows that form after `Enter`.
+- `JustButton` takes its content from the default slot (falling back to `label`), and `label` is also its tooltip and accessible name.
+
+### Removed
+
+- The `Go` button next to the path field: a path is opened with `Enter`, from the history, or through the folder dialog.
+
+### Fixed
+
+- The path history kept one folder under several spellings ([#21](https://github.com/lmoroz/local-video-viewer/issues/21)), e.g. `E:/lib` typed by hand and `E:\lib` from the folder dialog. Entries are now compared in the normalized form and without regard to letter case; the newest spelling replaces the older one. History and the last path saved by earlier versions are cleaned up on start.
+- `JustButton` fired its `click` handler twice per click: the undeclared `click` event was also applied to the root element as a native listener.
+
 ## [2.1.0] — 2026-12-05 01:01
 
 ### Added

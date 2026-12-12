@@ -1,5 +1,6 @@
 // Package desktop holds the desktop-shell pieces: window options and the
-// service the frontend calls to open routes in new windows.
+// services the frontend calls to open routes in new windows and to show the
+// native folder dialog.
 package desktop
 
 import (
