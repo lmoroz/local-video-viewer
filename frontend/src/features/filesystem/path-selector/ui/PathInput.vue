@@ -61,7 +61,7 @@
     if (browsing) return
     browsing = true
     try {
-      const picked = await DialogService.PickFolder(normalizePath(localPath.value))
+      const picked = await DialogService.PickFolder(normalizePath(localPath.value), '')
       if (picked) openPath(picked)
     } catch (err) {
       console.error('[PickFolder]', err)

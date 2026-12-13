@@ -16,6 +16,14 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 import * as downloads$0 from "../downloads/models.js";
 
 /**
+ * AddSubscription subscribes to a YouTube playlist; yt-dlp will run in
+ * parentDir, which must exist.
+ */
+export function AddSubscription(url: string, parentDir: string): $CancellablePromise<downloads$0.Subscription> {
+    return $Call.ByID(288076362, url, parentDir);
+}
+
+/**
  * Cancel removes a playlist from the queue or stops its download.
  */
 export function Cancel(playlistID: string): $CancellablePromise<boolean> {
@@ -32,17 +40,45 @@ export function CheckAll(): $CancellablePromise<boolean> {
 
 /**
  * CheckPlaylist checks one subscription on YouTube and queues it when videos
- * are missing.
+ * are missing (unless it is manual).
  */
 export function CheckPlaylist(playlistID: string): $CancellablePromise<downloads$0.CheckResult> {
     return $Call.ByID(1776220650, playlistID);
 }
 
 /**
- * SetConcurrency sets how many playlists download at once (1–5).
+ * Download checks one subscription and queues it, manual or not.
  */
-export function SetConcurrency(n: number): $CancellablePromise<void> {
-    return $Call.ByID(3552043659, n);
+export function Download(playlistID: string): $CancellablePromise<downloads$0.CheckResult> {
+    return $Call.ByID(335018404, playlistID);
+}
+
+/**
+ * ImportLibrary subscribes to every YouTube playlist folder under root.
+ */
+export function ImportLibrary(root: string): $CancellablePromise<downloads$0.ImportResult> {
+    return $Call.ByID(113020284, root);
+}
+
+/**
+ * RemoveSubscription unsubscribes (stopping its download); files stay.
+ */
+export function RemoveSubscription(playlistID: string): $CancellablePromise<void> {
+    return $Call.ByID(3384980821, playlistID);
+}
+
+/**
+ * SetManual turns automatic downloading of a playlist off (true) or on.
+ */
+export function SetManual(playlistID: string, manual: boolean): $CancellablePromise<void> {
+    return $Call.ByID(2454512882, playlistID, manual);
+}
+
+/**
+ * SetSettings validates and stores the download settings.
+ */
+export function SetSettings(settings: downloads$0.Settings): $CancellablePromise<void> {
+    return $Call.ByID(3689146361, settings);
 }
 
 /**
@@ -51,4 +87,12 @@ export function SetConcurrency(n: number): $CancellablePromise<void> {
  */
 export function State(): $CancellablePromise<downloads$0.State> {
     return $Call.ByID(4228852961);
+}
+
+/**
+ * Subscriptions returns the subscriptions with their last check; reload
+ * them when State.SubscriptionsRev changes.
+ */
+export function Subscriptions(): $CancellablePromise<downloads$0.Subscription[] | null> {
+    return $Call.ByID(2211264610);
 }

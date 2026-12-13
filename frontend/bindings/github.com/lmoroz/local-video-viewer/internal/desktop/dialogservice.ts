@@ -14,8 +14,9 @@ import { Call as $Call, CancellablePromise as $CancellablePromise } from "@wails
 /**
  * PickFolder shows the native folder selection dialog over the calling window
  * and returns the chosen folder, or "" when nothing was chosen. The dialog
- * opens in startDir when that is an existing folder.
+ * opens in startDir when that is an existing folder; an empty title means
+ * "Select the library folder".
  */
-export function PickFolder(startDir: string): $CancellablePromise<string> {
-    return $Call.ByID(941937093, startDir);
+export function PickFolder(startDir: string, title: string): $CancellablePromise<string> {
+    return $Call.ByID(941937093, startDir, title);
 }

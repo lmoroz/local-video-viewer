@@ -18,6 +18,7 @@
     </div>
 
     <div class="window-controls">
+      <DownloadsIndicator />
       <button
         class="control-btn minimize-btn"
         @click="minimize"

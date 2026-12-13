@@ -23,7 +23,11 @@ const routes = [
       dir: route.query.dir
     })
   },
-
+  {
+    path: '/downloads',
+    name: 'Downloads',
+    component: () => import('@/pages/downloads/ui/DownloadsPage.vue')
+  }
 ]
 
 const router = createRouter({
