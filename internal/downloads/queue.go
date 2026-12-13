@@ -119,7 +119,7 @@ func (j *job) state() JobState {
 		ParentDir:  j.sub.ParentDir,
 		Total:      len(j.missing),
 		Remaining:  len(j.pending),
-		Errors:     slices.Clone(j.errors),
+		Errors:     append([]string{}, j.errors...), // [] rather than null in JSON
 	}
 	s.Done = s.Total - s.Remaining
 	if j.current != nil {
@@ -252,7 +252,7 @@ func (q *Queue) State() QueueState {
 		s.QueuedVideos += js.Remaining
 	}
 	for i, f := range q.finished {
-		f.Errors = slices.Clone(f.Errors)
+		f.Errors = append([]string{}, f.Errors...)
 		s.Finished[i] = f
 	}
 	return s
@@ -301,7 +301,7 @@ func (q *Queue) run(ctx context.Context, j *job) {
 		Title:      j.title,
 		Downloaded: len(j.missing) - len(j.pending),
 		Remaining:  len(j.pending),
-		Errors:     slices.Clone(j.errors),
+		Errors:     append([]string{}, j.errors...),
 		Cancelled:  errors.Is(err, context.Canceled),
 		FinishedAt: q.now(),
 	}

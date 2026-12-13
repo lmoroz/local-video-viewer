@@ -199,6 +199,9 @@ func TestQueueProgress(t *testing.T) {
 	dl.emit("A", DownloadEvent{Kind: EventStart, VideoID: "a1", Title: "First"})
 	dl.emit("A", DownloadEvent{Kind: EventProgress, VideoID: "a1", Downloaded: 5, Total: 10})
 	j := q.State().Running[0]
+	if j.Errors == nil {
+		t.Error("errors is nil (null in JSON), want an empty list")
+	}
 	if j.Current == nil || *j.Current != (CurrentVideo{ID: "a1", Title: "First", Downloaded: 5, Total: 10}) {
 		t.Errorf("current = %+v", j.Current)
 	}

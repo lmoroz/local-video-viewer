@@ -134,10 +134,10 @@ func (m *Manager) CheckPlaylist(ctx context.Context, id string) (CheckResult, er
 }
 
 // CheckAll checks the subscriptions one after another (yt-dlp requests from
-// one account stay sequential). skipNewerThan > 0 skips playlists whose last
-// successful check found nothing missing and is more recent than that.
-// Failed checks are recorded and do not stop the others. It returns how many
-// playlists were checked.
+// one account stay sequential). skipNewerThan > 0 skips playlists checked
+// more recently than that, unless that check found videos to download or a
+// folder mismatch. Failed checks are recorded and do not stop the others. It
+// returns how many playlists were checked.
 func (m *Manager) CheckAll(ctx context.Context, skipNewerThan time.Duration) (int, error) {
 	n := 0
 	for _, sub := range m.store.Subscriptions() {
@@ -155,11 +155,13 @@ func (m *Manager) CheckAll(ctx context.Context, skipNewerThan time.Duration) (in
 	return n, nil
 }
 
-// recentlyComplete reports a successful check, newer than d, that found
-// nothing to download. A check that found missing videos is never skipped:
-// after a restart they would otherwise drop out of the queue until it expires.
+// recentlyComplete reports a check newer than d that left nothing to do. A
+// check that found missing videos is never skipped: after a restart they
+// would otherwise drop out of the queue until it expires. A failed check is
+// skipped like a clean one: of 80 real playlists 37 failed with "The playlist
+// does not exist", and retrying them on every start only costs requests.
 func recentlyComplete(c *CheckSummary, d time.Duration) bool {
-	return c != nil && c.Error == "" && c.Missing == 0 && !c.FolderMismatch && time.Since(c.At) < d
+	return c != nil && c.Missing == 0 && !c.FolderMismatch && time.Since(c.At) < d
 }
 
 // Cancel removes a playlist from the queue or stops its download.

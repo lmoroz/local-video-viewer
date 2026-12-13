@@ -146,12 +146,12 @@ func TestManagerCheckAllSkipsRecentCompleteChecks(t *testing.T) {
 	now := time.Now()
 	add("PLrecent", &CheckSummary{At: now.Add(-time.Hour)})                       // skipped
 	add("PLmissing", &CheckSummary{At: now.Add(-time.Hour), Missing: 3})          // checked: found videos
-	add("PLfailed", &CheckSummary{At: now.Add(-time.Hour), Error: "boom"})        // checked: failed
+	add("PLfailed", &CheckSummary{At: now.Add(-time.Hour), Error: "boom"})        // skipped: failed recently
 	add("PLfolder", &CheckSummary{At: now.Add(-time.Hour), FolderMismatch: true}) // checked: needs attention
 	add("PLold", &CheckSummary{At: now.Add(-7 * time.Hour)})                      // checked: expired
 	n, err := m.CheckAll(context.Background(), 6*time.Hour)                       // PL1 has never been checked
-	if err != nil || n != 5 || r.n.Load() != 5 {
-		t.Errorf("CheckAll = %d, %v; runner calls %d; want 5", n, err, r.n.Load())
+	if err != nil || n != 4 || r.n.Load() != 4 {
+		t.Errorf("CheckAll = %d, %v; runner calls %d; want 4 (PL1, missing, folder, old)", n, err, r.n.Load())
 	}
 	n, _ = m.CheckAll(context.Background(), 0) // 0: check everything
 	if n != 6 {
