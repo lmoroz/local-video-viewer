@@ -223,9 +223,10 @@ func LocalVideos(dir string) ([]LocalVideo, error) {
 	return out, nil
 }
 
-// IsPlaylistGone reports a check error that means the playlist no longer
-// exists on YouTube (deleted, or private to another account).
-func IsPlaylistGone(err error) bool {
+// IsPlaylistInaccessible reports a check error saying the playlist does not
+// exist. YouTube answers so for a deleted playlist and for a private one when
+// the cookies belong to another account; the two cannot be told apart.
+func IsPlaylistInaccessible(err error) bool {
 	return err != nil && strings.Contains(err.Error(), "The playlist does not exist")
 }
 

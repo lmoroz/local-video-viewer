@@ -214,8 +214,8 @@ func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (Che
 		sum = res.Summary(now)
 		sum.RenamedFrom, sum.RenameError = renamedFrom, renameErr
 	} else {
-		sum.Gone = IsPlaylistGone(err)
-		sum.Local, sum.LocalOnly = localCounts(sub, sum.Gone)
+		sum.Inaccessible = IsPlaylistInaccessible(err)
+		sum.Local, sum.LocalOnly = localCounts(sub, sum.Inaccessible)
 	}
 	if recErr := m.store.RecordCheck(id, sum); recErr != nil {
 		m.log.Error("downloads: cannot record check", "playlist", id, "err", recErr)
@@ -232,9 +232,9 @@ func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (Che
 }
 
 // localCounts counts the videos of a playlist whose check failed. For a
-// playlist gone from YouTube every local video is local-only; otherwise that
+// playlist that is not accessible every local video is local-only; otherwise that
 // is unknown. Both are nil when no playlist folder is found.
-func localCounts(sub Subscription, gone bool) (local, localOnly *int) {
+func localCounts(sub Subscription, inaccessible bool) (local, localOnly *int) {
 	p, ok, err := FindPlaylistDir(sub.ParentDir, sub.PlaylistID)
 	if err != nil || !ok {
 		return nil, nil
@@ -244,7 +244,7 @@ func localCounts(sub Subscription, gone bool) (local, localOnly *int) {
 		return nil, nil
 	}
 	local = intPtr(len(videos))
-	if gone {
+	if inaccessible {
 		localOnly = intPtr(len(videos))
 	}
 	return local, localOnly

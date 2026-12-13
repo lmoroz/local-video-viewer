@@ -5,7 +5,7 @@
   const FILTERS = {
     all: 'All',
     missing: 'With videos to download',
-    localOnly: 'With videos gone from YouTube',
+    localOnly: 'With local-only videos',
     problems: 'Needs attention',
     auto: 'Auto download on'
   }
@@ -17,7 +17,7 @@
     { key: 'total', label: 'YouTube', title: 'Videos in the playlist on YouTube' },
     { key: 'unavailable', label: 'Unavail.', title: 'Private or deleted videos in the playlist on YouTube' },
     { key: 'missing', label: 'To get', title: 'Available on YouTube and not downloaded yet' },
-    { key: 'localOnly', label: 'Local only', title: 'On disk, but unavailable on YouTube or no longer in the playlist' }
+    { key: 'localOnly', label: 'Local only', title: 'On disk, but unavailable on YouTube or no longer in the playlist (all of them when the playlist is not accessible)' }
   ]
 
   const filter = ref('all')
@@ -68,8 +68,16 @@
     if (queuedIds.value.has(id)) return { kind: 'busy', icon: 'bi-hourglass-split', text: 'Queued' }
     if (!c) return { kind: 'muted', icon: 'bi-dash-circle', text: 'Not checked yet' }
     if (c.error) {
-      const gone = c.gone || /does not exist/i.test(c.error)
-      return { kind: 'error', icon: 'bi-x-octagon', text: gone ? 'Gone from YouTube' : 'Check failed', detail: c.error }
+      // YouTube says "does not exist" for a deleted playlist and for one private to another account.
+      if (c.gone || /does not exist/i.test(c.error)) {
+        return {
+          kind: 'error',
+          icon: 'bi-eye-slash',
+          text: 'Not accessible',
+          detail: 'Deleted, or private to an account other than the one in the cookies'
+        }
+      }
+      return { kind: 'error', icon: 'bi-x-octagon', text: 'Check failed', detail: c.error }
     }
     if (c.folderMismatch) {
       return {

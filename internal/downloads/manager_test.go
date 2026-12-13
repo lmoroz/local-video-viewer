@@ -354,7 +354,7 @@ func TestManagerCloseStopsChecks(t *testing.T) {
 	}
 }
 
-func TestManagerCountsGonePlaylist(t *testing.T) {
+func TestManagerCountsInaccessiblePlaylist(t *testing.T) {
 	r := &fakeRunner{err: errors.New("yt-dlp: [youtube:tab] PL1: YouTube said: The playlist does not exist.")}
 	m, s, sub := newTestManager(t, r, newFakeDownloader())
 	tree(t, sub.ParentDir, map[string]string{
@@ -367,7 +367,7 @@ func TestManagerCountsGonePlaylist(t *testing.T) {
 	}
 	got, _ := s.Subscription("PL1")
 	lc := got.LastCheck
-	if lc == nil || !lc.Gone || lc.Local == nil || *lc.Local != 2 || lc.LocalOnly == nil || *lc.LocalOnly != 2 {
+	if lc == nil || !lc.Inaccessible || lc.Local == nil || *lc.Local != 2 || lc.LocalOnly == nil || *lc.LocalOnly != 2 {
 		t.Fatalf("recorded = %+v", lc)
 	}
 
@@ -376,7 +376,7 @@ func TestManagerCountsGonePlaylist(t *testing.T) {
 		t.Fatal("no error")
 	}
 	got, _ = s.Subscription("PL1")
-	if lc := got.LastCheck; lc.Gone || lc.Local == nil || *lc.Local != 2 || lc.LocalOnly != nil {
+	if lc := got.LastCheck; lc.Inaccessible || lc.Local == nil || *lc.Local != 2 || lc.LocalOnly != nil {
 		t.Errorf("other failure recorded = %+v (local known, local-only unknown)", lc)
 	}
 }

@@ -96,13 +96,14 @@ type CheckSummary struct {
 	RenameError string `json:"renameError,omitempty"`
 	// Local counts the video files in the playlist folder, LocalOnly those
 	// whose video is unavailable on YouTube or no longer in the playlist (all
-	// of them when the playlist is Gone). nil: not known (checks made before
+	// of them when the playlist is Inaccessible). nil: not known (checks made before
 	// 2.4.0, or no playlist folder found for a failed check).
 	Local     *int `json:"local,omitempty"`
 	LocalOnly *int `json:"localOnly,omitempty"`
-	// Gone is set when the check failed because the playlist no longer exists
-	// on YouTube.
-	Gone bool `json:"gone,omitempty"`
+	// Inaccessible is set when the check failed because YouTube says the
+	// playlist does not exist: deleted, or private to another account than the
+	// one in the cookies. The JSON name predates that finding.
+	Inaccessible bool `json:"gone,omitempty"`
 	// Error is set when the check failed; the counts are zero then.
 	Error string `json:"error,omitempty"`
 }
