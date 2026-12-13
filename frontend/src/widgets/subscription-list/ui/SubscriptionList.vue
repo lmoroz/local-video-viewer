@@ -2,6 +2,8 @@
   import { computed, ref } from 'vue'
   import {
     DownloadService,
+    checkAllProgress,
+    checkingAll,
     checkingIds,
     queuedJobs,
     runningJobs,
@@ -151,12 +153,17 @@
       </select>
       <button
         type="button"
-        :disabled="checkingIds.size > 0"
-        class="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
+        :disabled="checkingAll"
+        class="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
         title="Check every playlist on YouTube, one after another"
         @click="checkAll">
-        <i class="bi bi-arrow-repeat" />
-        Check all
+        <i
+          class="bi bi-arrow-repeat inline-block mr-1"
+          :class="{ 'animate-spin': checkingAll }" />
+        <template v-if="checkingAll && checkAllProgress.total">
+          Checking {{ checkAllProgress.done }} / {{ checkAllProgress.total }}
+        </template>
+        <template v-else>Check all</template>
       </button>
     </div>
 

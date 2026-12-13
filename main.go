@@ -90,6 +90,12 @@ func main() {
 		OnShutdown: shutdown,
 	})
 
+	// The check on start runs in the background once the window is up; with
+	// automatic download off (the default) it only refreshes the statuses.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		manager.StartupCheck()
+	})
+
 	if paths.Fallback != nil {
 		app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
 			app.Dialog.Warning().

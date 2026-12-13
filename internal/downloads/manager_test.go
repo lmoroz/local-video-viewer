@@ -249,19 +249,32 @@ func TestManagerRecordsFailedCheck(t *testing.T) {
 
 	settings := s.Settings()
 	settings.YtDlpPath = filepath.Join(t.TempDir(), "yt-dlp.exe")
-	if err := s.SetSettings(settings); err != nil {
+	if err := m.SetSettings(settings); err != nil {
 		t.Fatal(err)
+	}
+	if st := m.State(); st.YtDlpError == "" {
+		t.Error("no yt-dlp error in the state")
 	}
 	if _, err := m.CheckPlaylist(context.Background(), "PL1"); !errors.Is(err, ErrYtDlpNotFound) {
 		t.Errorf("missing yt-dlp: %v", err)
+	}
+	// A setup problem must not overwrite the playlist's own outcome.
+	if after, _ := s.Subscription("PL1"); after.LastCheck.Error != "yt-dlp: The playlist does not exist." {
+		t.Errorf("last check overwritten: %+v", after.LastCheck)
+	}
+	if n, err := m.CheckAll(context.Background(), 0); n != 0 || !errors.Is(err, ErrYtDlpNotFound) {
+		t.Errorf("CheckAll without yt-dlp = %d, %v", n, err)
 	}
 }
 
 func TestManagerCheckAllSkipsRecentCompleteChecks(t *testing.T) {
 	r := &countingRunner{fakeRunner: fakeRunner{out: `{"_type":"playlist","id":"x","title":"T","entries":[]}`}}
 	m, s, sub := newTestManager(t, r, newFakeDownloader())
-	add := func(id string, lc *CheckSummary) {
+	add := func(id string, auto bool, lc *CheckSummary) {
 		if _, err := s.Add("https://www.youtube.com/playlist?list="+id, sub.ParentDir); err != nil {
+			t.Fatal(err)
+		}
+		if err := s.SetAuto(id, auto); err != nil {
 			t.Fatal(err)
 		}
 		if lc != nil {
@@ -271,19 +284,54 @@ func TestManagerCheckAllSkipsRecentCompleteChecks(t *testing.T) {
 		}
 	}
 	now := time.Now()
-	add("PLrecent", &CheckSummary{At: now.Add(-time.Hour)})                       // skipped
-	add("PLmissing", &CheckSummary{At: now.Add(-time.Hour), Missing: 3})          // checked: found videos
-	add("PLfailed", &CheckSummary{At: now.Add(-time.Hour), Error: "boom"})        // skipped: failed recently
-	add("PLfolder", &CheckSummary{At: now.Add(-time.Hour), FolderMismatch: true}) // checked: needs attention
-	add("PLold", &CheckSummary{At: now.Add(-7 * time.Hour)})                      // checked: expired
-	n, err := m.CheckAll(context.Background(), 6*time.Hour)                       // PL1 has never been checked
+	hourAgo := now.Add(-time.Hour)
+	add("PLrecent", false, &CheckSummary{At: hourAgo})                       // skipped
+	add("PLmissing", true, &CheckSummary{At: hourAgo, Missing: 3})           // checked: auto, videos to queue
+	add("PLmanual", false, &CheckSummary{At: hourAgo, Missing: 762})         // skipped: nothing would be queued
+	add("PLfailed", false, &CheckSummary{At: hourAgo, Error: "boom"})        // skipped: failed recently
+	add("PLfolder", false, &CheckSummary{At: hourAgo, FolderMismatch: true}) // checked: needs attention
+	add("PLold", false, &CheckSummary{At: now.Add(-7 * time.Hour)})          // checked: expired
+	n, err := m.CheckAll(context.Background(), 6*time.Hour)                  // PL1 has never been checked
 	if err != nil || n != 4 || r.n.Load() != 4 {
 		t.Errorf("CheckAll = %d, %v; runner calls %d; want 4 (PL1, missing, folder, old)", n, err, r.n.Load())
 	}
 	n, _ = m.CheckAll(context.Background(), 0) // 0: check everything
-	if n != 6 {
-		t.Errorf("CheckAll without skipping = %d, want 6", n)
+	if n != 7 {
+		t.Errorf("CheckAll without skipping = %d, want 7", n)
 	}
+}
+
+func TestManagerStartupCheck(t *testing.T) {
+	r := &countingRunner{block: true}
+	m, s, _ := newTestManager(t, r, newFakeDownloader())
+	settings := s.Settings()
+	settings.CheckOnStart = false
+	if err := m.SetSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if m.StartupCheck() {
+		t.Fatal("check on start ran while switched off")
+	}
+
+	settings.CheckOnStart = true
+	if err := m.SetSettings(settings); err != nil {
+		t.Fatal(err)
+	}
+	if !m.StartupCheck() {
+		t.Fatal("check on start did not start")
+	}
+	eventually(t, "full check running", func() bool {
+		st := m.State()
+		return st.CheckingAll && st.CheckAllTotal == 1 && len(st.Checking) == 1
+	})
+	if m.StartCheckAll(0) {
+		t.Error("a second full check started while one runs")
+	}
+	m.Close() // stops the blocked check
+	eventually(t, "full check stopped", func() bool {
+		st := m.State()
+		return !st.CheckingAll && st.CheckAllTotal == 0
+	})
 }
 
 func TestManagerCloseStopsChecks(t *testing.T) {

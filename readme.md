@@ -63,6 +63,7 @@ A detailed description of the current state of the project and architecture
     - [Example of a playlist page](#example-of-a-playlist-page)
 - [Video viewing page](#video-viewing-page)
   - [Example of the video viewing page](#example-of-the-video-viewing-page)
+- [Downloads](#downloads)
 - [Final result](#final-result)
 - [Launch and Build](#launch-and-build)
   - [Prerequisites](#prerequisites)
@@ -109,6 +110,7 @@ A detailed description of the current state of the project and architecture
 2. Allows you to view a list of videos in a selected playlist with the ability
    to sort either by name or by video date.
 3. Allows you to watch videos as on YouTube, with an optional chapters list.
+4. Keeps the playlists up to date with yt-dlp: finds videos that are not downloaded yet and downloads them into the same folders, a few playlists at a time.
 
 ### Home page
 
@@ -177,6 +179,23 @@ A detailed description of the current state of the project and architecture
 
 - [Video.js Guides](https://videojs.org/guides)
 - [Video.js Chapters Button](https://docs.videojs.com/chaptersbutton)
+
+## Downloads
+
+The cloud button in the window title bar opens the Downloads page and shows how many videos are waiting to be downloaded.
+
+1. **Subscriptions**: a YouTube playlist URL and the folder yt-dlp runs in (the folder that holds the playlist folder, as when yt-dlp is started there by hand).
+   They are added by URL, or imported from the library open on the home page: every playlist folder whose `000 - *.info.json` has a YouTube playlist URL becomes a subscription.
+2. **Check**: the playlist is listed on YouTube and compared with `archive.txt` in that folder.
+   The status shows the result: up to date, N missing, gone from YouTube, a folder conflict, or a folder renamed.
+3. **Download**: yt-dlp runs exactly as by hand, with its own `yt-dlp.conf` next to `yt-dlp.exe` (folder and file names, archive, cookies, pauses).
+   Automatic download is off for every new subscription: a check only reports, and the Download button starts it.
+   With the Auto switch on, the missing videos download after every check.
+   Up to N playlists download at once (setting, 1–5); when one finishes, the next waiting one starts.
+4. **Folder names**: when yt-dlp would download into a differently named folder (the playlist was renamed on YouTube, or a title ending in `.` that yt-dlp now turns into `#`), the check renames the existing playlist folder to that name first, so the playlist stays in one folder.
+   If both folders exist, nothing is renamed or downloaded and the playlist is shown as a conflict.
+5. **Check on start** (setting, on by default): the subscriptions are checked in the background after the app starts; playlists checked less than N hours ago (setting, 6 by default) are skipped.
+6. Closing the app stops every running yt-dlp together with its child processes; an interrupted video continues on the next download.
 
 ## Final result
 

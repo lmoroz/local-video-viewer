@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -22,6 +23,13 @@ type State struct {
 	// SubscriptionsRev changes whenever the subscriptions change: the UI
 	// reloads them then instead of receiving them with every progress update.
 	SubscriptionsRev int `json:"subscriptionsRev"`
+	// CheckingAll is set while a full check runs (on start or "Check all");
+	// CheckAllDone of CheckAllTotal playlists are done.
+	CheckingAll   bool `json:"checkingAll"`
+	CheckAllDone  int  `json:"checkAllDone"`
+	CheckAllTotal int  `json:"checkAllTotal"`
+	// YtDlpError says why yt-dlp cannot run (not found); empty when it can.
+	YtDlpError string `json:"ytDlpError"`
 }
 
 // Manager ties the store, the check and the queue together: a check records
@@ -37,8 +45,13 @@ type Manager struct {
 	ctx    context.Context // cancelled by Close: stops running checks
 	cancel context.CancelFunc
 
-	mu       sync.Mutex
-	checking map[string]int // playlist ID -> number of checks running
+	checkingAll atomic.Bool
+
+	mu            sync.Mutex
+	checking      map[string]int // playlist ID -> number of checks running
+	checkAllDone  int
+	checkAllTotal int
+	ytDlpErr      string
 }
 
 // ManagerOption configures a Manager.
@@ -84,6 +97,7 @@ func NewManager(store *Store, log *slog.Logger, opts ...ManagerOption) *Manager 
 		ctx: ctx, cancel: cancel, checking: map[string]int{},
 	}
 	m.queue = NewQueue(o.downloader, store.Settings().Concurrency, o.onChange, m.finished)
+	_, _ = m.resolveExe()
 	return m
 }
 
@@ -94,6 +108,7 @@ func (m *Manager) State() State {
 	for id := range m.checking {
 		checking = append(checking, id)
 	}
+	done, total, ytDlpErr := m.checkAllDone, m.checkAllTotal, m.ytDlpErr
 	m.mu.Unlock()
 	slices.Sort(checking)
 	return State{
@@ -101,6 +116,10 @@ func (m *Manager) State() State {
 		Checking:         checking,
 		Settings:         m.store.Settings(),
 		SubscriptionsRev: m.store.Revision(),
+		CheckingAll:      m.checkingAll.Load(),
+		CheckAllDone:     done,
+		CheckAllTotal:    total,
+		YtDlpError:       ytDlpErr,
 	}
 }
 
@@ -141,6 +160,7 @@ func (m *Manager) SetSettings(s Settings) error {
 		return err
 	}
 	m.queue.SetLimit(s.Concurrency)
+	_, _ = m.resolveExe()
 	return nil
 }
 
@@ -170,7 +190,11 @@ func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (Che
 	m.setChecking(id, 1)
 	defer m.setChecking(id, -1)
 
-	res, err := m.check(ctx, sub)
+	exe, err := m.resolveExe()
+	if err != nil {
+		return CheckResult{}, err // a setup problem, not the playlist's: keep its previous outcome
+	}
+	res, err := Check(ctx, m.runner(exe), sub)
 	if errors.Is(err, context.Canceled) {
 		return CheckResult{}, err // nothing learned; keep the previous outcome
 	}
@@ -222,33 +246,78 @@ func renameToTarget(res *CheckResult) (from string, err error) {
 
 // CheckAll checks the subscriptions one after another (yt-dlp requests from
 // one account stay sequential). skipNewerThan > 0 skips playlists checked
-// more recently than that, unless that check found videos to download or a
-// folder mismatch. Failed checks are recorded and do not stop the others. It
+// more recently than that (see recentlyChecked). Failed checks are recorded
+// and do not stop the others; a missing yt-dlp stops it before any check. It
 // returns how many playlists were checked.
 func (m *Manager) CheckAll(ctx context.Context, skipNewerThan time.Duration) (int, error) {
-	n := 0
+	if _, err := m.resolveExe(); err != nil {
+		return 0, err
+	}
+	var todo []Subscription
 	for _, sub := range m.store.Subscriptions() {
+		if skipNewerThan <= 0 || !recentlyChecked(sub, skipNewerThan) {
+			todo = append(todo, sub)
+		}
+	}
+	m.setCheckAllProgress(0, len(todo))
+	n := 0
+	for _, sub := range todo {
 		if err := ctx.Err(); err != nil {
 			return n, err
 		}
-		if skipNewerThan > 0 && recentlyComplete(sub.LastCheck, skipNewerThan) {
-			continue
-		}
-		if _, err := m.CheckPlaylist(ctx, sub.PlaylistID); errors.Is(err, context.Canceled) {
+		if _, err := m.CheckPlaylist(ctx, sub.PlaylistID); errors.Is(err, context.Canceled) || errors.Is(err, ErrYtDlpNotFound) {
 			return n, err
 		}
 		n++
+		m.setCheckAllProgress(n, len(todo))
 	}
 	return n, nil
 }
 
-// recentlyComplete reports a check newer than d that left nothing to do. A
-// check that found missing videos is never skipped: after a restart they
-// would otherwise drop out of the queue until it expires. A failed check is
-// skipped like a clean one: of 80 real playlists 37 failed with "The playlist
-// does not exist", and retrying them on every start only costs requests.
-func recentlyComplete(c *CheckSummary, d time.Duration) bool {
-	return c != nil && c.Missing == 0 && !c.FolderMismatch && time.Since(c.At) < d
+// StartCheckAll runs CheckAll in the background, unless a full check is
+// already running (it reports false then). Close stops it.
+func (m *Manager) StartCheckAll(skipNewerThan time.Duration) bool {
+	if !m.checkingAll.CompareAndSwap(false, true) {
+		return false
+	}
+	m.onChange()
+	go func() {
+		defer func() {
+			m.checkingAll.Store(false)
+			m.setCheckAllProgress(0, 0)
+		}()
+		n, err := m.CheckAll(context.Background(), skipNewerThan)
+		if err != nil && !errors.Is(err, context.Canceled) {
+			m.log.Warn("downloads: full check stopped", "checked", n, "err", err)
+			return
+		}
+		m.log.Info("downloads: full check done", "checked", n)
+	}()
+	return true
+}
+
+// StartupCheck starts the check on start when the settings ask for it:
+// playlists checked less than CheckIntervalHours ago are skipped (0: none).
+func (m *Manager) StartupCheck() bool {
+	s := m.store.Settings()
+	if !s.CheckOnStart {
+		return false
+	}
+	return m.StartCheckAll(time.Duration(s.CheckIntervalHours) * time.Hour)
+}
+
+// recentlyChecked reports a check newer than d that leaves nothing to do on
+// this start. A playlist with automatic download whose check found missing
+// videos is never skipped: they would drop out of the queue after a restart.
+// A failed check is skipped like a clean one: of 80 real playlists 37 failed
+// with "The playlist does not exist", and retrying them on every start only
+// costs requests. A folder mismatch is always checked again.
+func recentlyChecked(sub Subscription, d time.Duration) bool {
+	c := sub.LastCheck
+	if c == nil || c.FolderMismatch || time.Since(c.At) >= d {
+		return false
+	}
+	return c.Missing == 0 || !sub.Auto
 }
 
 // Cancel removes a playlist from the queue or stops its download.
@@ -289,12 +358,24 @@ func (m *Manager) finished(sub Subscription, missing []Entry, fin FinishedJob) {
 	}
 }
 
-func (m *Manager) check(ctx context.Context, sub Subscription) (CheckResult, error) {
+// resolveExe finds yt-dlp and records the outcome for the UI.
+func (m *Manager) resolveExe() (string, error) {
 	exe, err := ResolveExe(m.store.Settings().YtDlpPath)
-	if err != nil {
-		return CheckResult{}, err
+	m.mu.Lock()
+	changed := m.ytDlpErr != errString(err)
+	m.ytDlpErr = errString(err)
+	m.mu.Unlock()
+	if changed {
+		m.onChange()
 	}
-	return Check(ctx, m.runner(exe), sub)
+	return exe, err
+}
+
+func (m *Manager) setCheckAllProgress(done, total int) {
+	m.mu.Lock()
+	m.checkAllDone, m.checkAllTotal = done, total
+	m.mu.Unlock()
+	m.onChange()
 }
 
 func (m *Manager) setChecking(id string, delta int) {

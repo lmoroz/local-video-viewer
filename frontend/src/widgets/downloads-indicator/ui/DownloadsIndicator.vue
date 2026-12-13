@@ -1,18 +1,19 @@
 <script setup>
   import { computed, onMounted } from 'vue'
   import { useRouter } from 'vue-router'
-  import { checkingIds, queuedVideos, runningJobs, startDownloads } from '@/entities/downloads/model/useDownloads'
+  import { checkingAll, checkingIds, queuedVideos, runningJobs, startDownloads, ytDlpError } from '@/entities/downloads/model/useDownloads'
 
   const router = useRouter()
 
   onMounted(startDownloads)
 
-  const busy = computed(() => runningJobs.value.length > 0 || checkingIds.value.size > 0)
+  const busy = computed(() => runningJobs.value.length > 0 || checkingIds.value.size > 0 || checkingAll.value)
 
   const label = computed(() => {
     const parts = []
     if (queuedVideos.value > 0) parts.push(`${queuedVideos.value} video${queuedVideos.value === 1 ? '' : 's'} to download`)
-    if (checkingIds.value.size > 0) parts.push('checking playlists')
+    if (checkingIds.value.size > 0 || checkingAll.value) parts.push('checking playlists')
+    if (ytDlpError.value) parts.push(ytDlpError.value)
     return parts.length ? `Downloads: ${parts.join(', ')}` : 'Downloads'
   })
 
@@ -27,7 +28,9 @@
     :title="label"
     :aria-label="label"
     @click="open">
-    <i class="bi bi-cloud-arrow-down" />
+    <i
+      class="bi"
+      :class="ytDlpError ? 'bi-cloud-slash warn' : 'bi-cloud-arrow-down'" />
     <span
       v-if="queuedVideos > 0"
       class="badge">
@@ -58,6 +61,10 @@
 
   .downloads-indicator i {
     font-size: 15px;
+  }
+
+  .downloads-indicator i.warn {
+    color: #fbbf24;
   }
 
   .downloads-indicator.busy i {

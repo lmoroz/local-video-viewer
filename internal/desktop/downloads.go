@@ -3,7 +3,6 @@ package desktop
 import (
 	"context"
 	"sync"
-	"sync/atomic"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -21,8 +20,7 @@ func init() {
 // DownloadService is bound to the frontend. Every exported method becomes a
 // frontend binding, so it has no others.
 type DownloadService struct {
-	m           *downloads.Manager
-	checkingAll atomic.Bool
+	m *downloads.Manager
 }
 
 // NewDownloadService binds the download manager.
@@ -75,16 +73,7 @@ func (s *DownloadService) Download(ctx context.Context, playlistID string) (down
 
 // CheckAll checks every subscription in the background, one at a time, and
 // returns at once; it reports false when a full check is already running.
-func (s *DownloadService) CheckAll() bool {
-	if !s.checkingAll.CompareAndSwap(false, true) {
-		return false
-	}
-	go func() {
-		defer s.checkingAll.Store(false)
-		_, _ = s.m.CheckAll(context.Background(), 0) // outcomes are recorded per playlist
-	}()
-	return true
-}
+func (s *DownloadService) CheckAll() bool { return s.m.StartCheckAll(0) }
 
 // Cancel removes a playlist from the queue or stops its download.
 func (s *DownloadService) Cancel(playlistID string) bool { return s.m.Cancel(playlistID) }
