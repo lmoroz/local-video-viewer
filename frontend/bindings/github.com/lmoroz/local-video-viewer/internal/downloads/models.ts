@@ -178,8 +178,9 @@ export interface ImportResult {
     "conflicts": ImportConflict[] | null;
 
     /**
-     * WithoutURL counts playlist folders with no YouTube playlist URL in their
-     * "000 - *.info.json" (courses converted by process-courses.js, old downloads).
+     * WithoutURL counts playlist folders with no playlist URL in their
+     * "000 - *.info.json" (courses converted by process-courses.js, old
+     * downloads without the metafile).
      */
     "withoutUrl": number;
 }
@@ -287,6 +288,11 @@ export interface State {
  * and archive.txt come from the user's yt-dlp config exactly as in a manual run.
  */
 export interface Subscription {
+    /**
+     * PlaylistID identifies the subscription: the playlist ID for a YouTube
+     * playlist, the normalized URL for a channel tab or another site (see
+     * ParseSubscriptionURL). The JSON name predates channel tabs.
+     */
     "playlistId": string;
     "url": string;
     "parentDir": string;

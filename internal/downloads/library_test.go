@@ -26,6 +26,9 @@ func libraryTree(t *testing.T) string {
 		// A video info.json is not a playlist.
 		"Misc/E/000 - E [vid].info.json": `{"_type":"video","id":"vid","webpage_url":"https://www.youtube.com/watch?v=vid&list=PL4"}`,
 		"Empty/.keep":                    "",
+		// A channel tab and a playlist of another site.
+		"Talks/Alexander Lichter - Videos/000 - Alexander Lichter - Videos [UCVJ5qp8].info.json": `{"_type":"playlist","id":"UCVJ5qp8","title":"Alexander Lichter - Videos","webpage_url":"https://www.youtube.com/@TheAlexLichter/videos"}`,
+		"Talks/JS Hard Parts/000 - NA [1207331].info.json":                                       `{"_type":"playlist","id":"1207331","title":null,"webpage_url":"https://rutube.ru/plst/1207331/"}`,
 	})
 	return root
 }
@@ -36,14 +39,21 @@ func TestFindPlaylists(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(found) != 2 {
-		t.Fatalf("found %+v, want PL1 and PL2", found)
+	if len(found) != 4 {
+		t.Fatalf("found %+v, want PL1, PL2, a channel tab and a Rutube playlist", found)
 	}
 	if found[0].ID != "PL1" || found[0].Title != "A: colon" || found[0].Dir != filepath.Join(root, "Dev", "A： colon") {
 		t.Errorf("found[0] = %+v", found[0])
 	}
-	if found[1].ID != "PL2" || found[1].Dir != filepath.Join(root, "Health", "Deep", "B") {
+	if found[1].ID != "PL2" || found[1].URL != PlaylistURL("PL2") || found[1].Dir != filepath.Join(root, "Health", "Deep", "B") {
 		t.Errorf("found[1] = %+v", found[1])
+	}
+	alex := "https://www.youtube.com/@thealexlichter/videos"
+	if found[2].ID != alex || found[2].URL != alex || found[2].Title != "Alexander Lichter - Videos" {
+		t.Errorf("found[2] = %+v, want the channel tab", found[2])
+	}
+	if found[3].ID != "https://rutube.ru/plst/1207331" || found[3].URL != "https://rutube.ru/plst/1207331/" || found[3].Title != "JS Hard Parts" {
+		t.Errorf("found[3] = %+v, want the Rutube playlist", found[3])
 	}
 	if withoutURL != 3 {
 		t.Errorf("withoutURL = %d, want 3 (course, folder without info.json, video info.json)", withoutURL)
@@ -65,7 +75,7 @@ func TestImportLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Added) != 2 || res.Existing != 0 || len(res.Conflicts) != 0 || res.WithoutURL != 3 {
+	if len(res.Added) != 4 || res.Existing != 0 || len(res.Conflicts) != 0 || res.WithoutURL != 3 {
 		t.Fatalf("first import = %+v", res)
 	}
 	sub, ok := s.Subscription("PL1")
@@ -78,7 +88,7 @@ func TestImportLibrary(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if len(res.Added) != 0 || res.Existing != 2 || len(res.Conflicts) != 0 {
+	if len(res.Added) != 0 || res.Existing != 4 || len(res.Conflicts) != 0 {
 		t.Errorf("re-import = %+v", res)
 	}
 }

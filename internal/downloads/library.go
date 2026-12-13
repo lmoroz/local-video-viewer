@@ -16,10 +16,12 @@ const (
 	maxImportDepth = 8 // folder levels below the import root
 )
 
-// FoundPlaylist is a playlist folder of the library that yt-dlp downloaded
-// from YouTube.
+// FoundPlaylist is a playlist folder of the library whose playlist yt-dlp can
+// download again: a YouTube playlist, a YouTube channel tab or a playlist of
+// another site.
 type FoundPlaylist struct {
-	ID    string
+	ID    string // the subscription ID (ParseSubscriptionURL)
+	URL   string // the URL yt-dlp is run on
 	Title string
 	Dir   string // the playlist folder; yt-dlp runs in its parent
 }
@@ -39,8 +41,9 @@ type ImportResult struct {
 	// Existing counts playlists that were already subscribed with the same parent folder.
 	Existing  int              `json:"existing"`
 	Conflicts []ImportConflict `json:"conflicts"`
-	// WithoutURL counts playlist folders with no YouTube playlist URL in their
-	// "000 - *.info.json" (courses converted by process-courses.js, old downloads).
+	// WithoutURL counts playlist folders with no playlist URL in their
+	// "000 - *.info.json" (courses converted by process-courses.js, old
+	// downloads without the metafile).
 	WithoutURL int `json:"withoutUrl"`
 }
 
@@ -154,8 +157,8 @@ type playlistInfoFile struct {
 }
 
 // playlistInEntries reports whether dir is a playlist folder (it has a
-// "000 - " file) and, when its "000 - *.info.json" describes a YouTube
-// playlist, returns it with a non-empty ID.
+// "000 - " file) and, when its "000 - *.info.json" describes a playlist with
+// a URL ParseSubscriptionURL accepts, returns it with a non-empty ID.
 func playlistInEntries(dir string, entries []os.DirEntry) (FoundPlaylist, bool) {
 	isPlaylist := false
 	for _, e := range entries {
@@ -175,11 +178,17 @@ func playlistInEntries(dir string, entries []os.DirEntry) (FoundPlaylist, bool) 
 		if json.Unmarshal(raw, &info) != nil || info.Type != "playlist" {
 			continue
 		}
-		id, _, err := ParsePlaylistURL(info.WebpageURL)
+		id, canonical, err := ParseSubscriptionURL(info.WebpageURL)
 		if err != nil {
 			continue
 		}
-		return FoundPlaylist{ID: id, Title: info.Title, Dir: dir}, true
+		// Some sites leave the title out of the metafile (Rutube): the folder
+		// name, which yt-dlp made from the title, stands in for it.
+		title := info.Title
+		if title == "" {
+			title = filepath.Base(dir)
+		}
+		return FoundPlaylist{ID: id, URL: canonical, Title: title, Dir: dir}, true
 	}
 	return FoundPlaylist{Dir: dir}, isPlaylist
 }

@@ -184,8 +184,9 @@ A detailed description of the current state of the project and architecture
 
 The cloud button in the window title bar opens the Downloads page and shows how many videos are waiting to be downloaded.
 
-1. **Subscriptions**: a YouTube playlist URL and the folder yt-dlp runs in (the folder that holds the playlist folder, as when yt-dlp is started there by hand).
-   They are added by URL, or imported from the library open on the home page: every playlist folder whose `000 - *.info.json` has a YouTube playlist URL becomes a subscription.
+1. **Subscriptions**: a playlist URL and the folder yt-dlp runs in (the folder that holds the playlist folder, as when yt-dlp is started there by hand).
+   A playlist is a YouTube playlist, a YouTube channel tab (`/@channel/videos`, `/shorts`, `/streams`, `/podcasts`; a channel without a tab means its videos) or a playlist of another site yt-dlp supports (for example Rutube).
+   They are added by URL, or imported from the library open on the home page: every playlist folder whose `000 - *.info.json` has a playlist URL becomes a subscription.
 2. **Check**: the playlist is listed on YouTube and compared with `archive.txt` in that folder.
    The subscriptions table takes the whole width left of the sidebar and shows per playlist: videos on disk, videos in the playlist on YouTube, unavailable ones (private, deleted), videos still to download, and videos kept on disk that are unavailable on YouTube or no longer in the playlist (for a playlist gone from YouTube: all of them).
    A click on a column header sorts by it; the status says up to date, not complete, gone from YouTube, folder conflict, or folder renamed.

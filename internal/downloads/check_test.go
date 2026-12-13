@@ -222,6 +222,27 @@ func TestCheckTargetFolder(t *testing.T) {
 	}
 }
 
+func TestCheckWithoutPlaylistTitle(t *testing.T) {
+	// Rutube's flat listing has no title: the file names say "NA" for it.
+	const flat = `{"_type":"playlist","id":"1207331","title":null,"entries":[{"_type":"url","ie_key":"Rutube","id":"0a1b","title":"Part 15"}]}`
+	sub := checkFixture(t, map[string]string{
+		ArchiveFileName: "rutube 0a1b\n",
+		"JavaScript： The Hard Parts, v3/000 - JS [1207331].info.json": `{"_type":"playlist","id":"1207331","title":"JavaScript: The Hard Parts, v3","webpage_url":"https://rutube.ru/plst/1207331/"}`,
+		"JavaScript： The Hard Parts, v3/001 - Part 15 [0a1b].mp4":     "",
+	})
+	sub.PlaylistID, sub.URL = "https://rutube.ru/plst/1207331", "https://rutube.ru/plst/1207331/"
+	res, err := Check(context.Background(), &fakeRunner{out: flat, names: []string{`NA\001 - Part 15 [0a1b].NA`}}, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.TargetDir != "" || res.FolderMismatch || res.TitleChanged {
+		t.Errorf("target %q mismatch %v title changed %v: a missing title must not rename the folder to NA", res.TargetDir, res.FolderMismatch, res.TitleChanged)
+	}
+	if res.ExistingDir == "" || res.Total != 1 || len(res.Missing) != 0 || res.Local != 1 || res.LocalOnly != 0 {
+		t.Errorf("result = %+v", res)
+	}
+}
+
 func TestCheckErrors(t *testing.T) {
 	runErr := errors.New("yt-dlp: The playlist does not exist.")
 	cases := map[string]struct {

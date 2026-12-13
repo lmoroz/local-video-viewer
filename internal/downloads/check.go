@@ -139,7 +139,13 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 	if err != nil {
 		return CheckResult{}, err
 	}
-	res := CheckResult{PlaylistID: sub.PlaylistID, Title: pl.Title, TargetDir: targetDir(sub.ParentDir, listing.Filenames)}
+	res := CheckResult{PlaylistID: sub.PlaylistID, Title: pl.Title}
+	// Without a playlist title the flat file names use "NA" for it (measured
+	// on Rutube), while a real download fills it in: the target folder is
+	// unknown then, and nothing may be renamed after it.
+	if pl.Title != "" {
+		res.TargetDir = targetDir(sub.ParentDir, listing.Filenames)
+	}
 	available := make(map[string]bool, len(pl.Entries))
 	for i, e := range pl.Entries {
 		if e == nil || e.ID == "" {

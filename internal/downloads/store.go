@@ -111,6 +111,9 @@ type CheckSummary struct {
 // ParentDir as the working directory, so the playlist folder, the file names
 // and archive.txt come from the user's yt-dlp config exactly as in a manual run.
 type Subscription struct {
+	// PlaylistID identifies the subscription: the playlist ID for a YouTube
+	// playlist, the normalized URL for a channel tab or another site (see
+	// ParseSubscriptionURL). The JSON name predates channel tabs.
 	PlaylistID string `json:"playlistId"`
 	URL        string `json:"url"`
 	ParentDir  string `json:"parentDir"`
@@ -265,7 +268,7 @@ func (s *Store) Subscription(id string) (Subscription, bool) {
 // Add subscribes to the playlist at rawURL; yt-dlp will run in parentDir,
 // which must be an existing folder.
 func (s *Store) Add(rawURL, parentDir string) (Subscription, error) {
-	id, canonical, err := ParsePlaylistURL(rawURL)
+	id, canonical, err := ParseSubscriptionURL(rawURL)
 	if err != nil {
 		return Subscription{}, err
 	}
@@ -325,7 +328,7 @@ func (s *Store) addFound(found []FoundPlaylist) (added []Subscription, known []S
 			known = append(known, subs[i].clone())
 			continue
 		}
-		sub := Subscription{PlaylistID: p.ID, URL: PlaylistURL(p.ID), ParentDir: filepath.Dir(p.Dir), Title: p.Title, AddedAt: now}
+		sub := Subscription{PlaylistID: p.ID, URL: p.URL, ParentDir: filepath.Dir(p.Dir), Title: p.Title, AddedAt: now}
 		subs = append(subs, sub)
 		added = append(added, sub)
 	}
