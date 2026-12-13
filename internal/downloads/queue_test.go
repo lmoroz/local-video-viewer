@@ -66,6 +66,12 @@ func (f *fakeDownloader) finish(url string, err error) {
 	ch <- err
 }
 
+func (f *fakeDownloader) startedCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return len(f.started)
+}
+
 func (f *fakeDownloader) isRunning(url string) bool {
 	f.mu.Lock()
 	defer f.mu.Unlock()

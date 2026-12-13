@@ -40,14 +40,14 @@ export function CheckAll(): $CancellablePromise<boolean> {
 
 /**
  * CheckPlaylist checks one subscription on YouTube and queues it when videos
- * are missing (unless it is manual).
+ * are missing, if automatic download is on for it.
  */
 export function CheckPlaylist(playlistID: string): $CancellablePromise<downloads$0.CheckResult> {
     return $Call.ByID(1776220650, playlistID);
 }
 
 /**
- * Download checks one subscription and queues it, manual or not.
+ * Download checks one subscription and queues it, automatic download or not.
  */
 export function Download(playlistID: string): $CancellablePromise<downloads$0.CheckResult> {
     return $Call.ByID(335018404, playlistID);
@@ -68,10 +68,10 @@ export function RemoveSubscription(playlistID: string): $CancellablePromise<void
 }
 
 /**
- * SetManual turns automatic downloading of a playlist off (true) or on.
+ * SetAuto turns automatic downloading of a playlist on or off (off by default).
  */
-export function SetManual(playlistID: string, manual: boolean): $CancellablePromise<void> {
-    return $Call.ByID(2454512882, playlistID, manual);
+export function SetAuto(playlistID: string, auto: boolean): $CancellablePromise<void> {
+    return $Call.ByID(567565683, playlistID, auto);
 }
 
 /**

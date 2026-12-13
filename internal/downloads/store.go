@@ -108,9 +108,10 @@ type Subscription struct {
 	// Title is the playlist title from the library (on import) or from the
 	// last successful check.
 	Title string `json:"title,omitempty"`
-	// Manual: checks record what is missing but never queue the playlist; it
-	// downloads only on request (for large backlogs kept partial on purpose).
-	Manual    bool          `json:"manual,omitempty"`
+	// Auto: a check queues the playlist when videos are missing. Off by
+	// default: a check only reports, and the playlist downloads on request
+	// (an imported library holds large backlogs kept partial on purpose).
+	Auto      bool          `json:"auto,omitempty"`
 	AddedAt   time.Time     `json:"addedAt"`
 	LastCheck *CheckSummary `json:"lastCheck,omitempty"`
 }
@@ -229,8 +230,8 @@ func (s *Store) Revision() int {
 	return s.rev
 }
 
-// SetManual switches automatic downloading of a playlist off (true) or on.
-func (s *Store) SetManual(id string, manual bool) error {
+// SetAuto switches automatic downloading of a playlist on or off.
+func (s *Store) SetAuto(id string, auto bool) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	i := s.index(id)
@@ -238,7 +239,7 @@ func (s *Store) SetManual(id string, manual bool) error {
 		return fmt.Errorf("%w: %s", ErrNotFound, id)
 	}
 	subs := slices.Clone(s.subs)
-	subs[i].Manual = manual
+	subs[i].Auto = auto
 	return s.commit(s.settings, subs)
 }
 

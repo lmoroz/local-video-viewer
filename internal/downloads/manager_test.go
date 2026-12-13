@@ -28,6 +28,7 @@ func (r *countingRunner) FlatPlaylist(ctx context.Context, url, dir string) (Lis
 
 // newTestManager returns a manager with one subscription PL1 whose parent
 // folder has archive.txt with videos a and b (flatJSON misses c and e).
+// Automatic download is on for it; new subscriptions have it off.
 func newTestManager(t *testing.T, r Runner, dl Downloader) (*Manager, *Store, Subscription) {
 	t.Helper()
 	s, _ := openStore(t)
@@ -46,6 +47,10 @@ func newTestManager(t *testing.T, r Runner, dl Downloader) (*Manager, *Store, Su
 	if err != nil {
 		t.Fatal(err)
 	}
+	if err := s.SetAuto("PL1", true); err != nil {
+		t.Fatal(err)
+	}
+	sub.Auto = true
 	m := NewManager(s, nil, WithRunner(r), WithDownloader(dl))
 	t.Cleanup(m.Close)
 	return m, s, sub
@@ -131,40 +136,48 @@ func TestManagerDoesNotQueueWhenRenameFails(t *testing.T) {
 		t.Errorf("recorded = %+v", lc)
 	}
 	time.Sleep(50 * time.Millisecond)
-	if len(dl.started) != 0 || m.State().Queue.QueuedVideos != 0 {
+	if dl.startedCount() != 0 || m.State().Queue.QueuedVideos != 0 {
 		t.Error("a playlist that would get a second folder was queued")
 	}
 }
 
-func TestManagerManualPlaylists(t *testing.T) {
+func TestManagerAutoDownloadIsOffByDefault(t *testing.T) {
 	dl := newFakeDownloader()
 	m, s, sub := newTestManager(t, &fakeRunner{out: flatJSON}, dl)
-	rev := m.State().SubscriptionsRev
-	if err := m.SetManual("PL1", true); err != nil {
-		t.Fatal(err)
+	added, err := m.Add("https://www.youtube.com/playlist?list=PL2", sub.ParentDir)
+	if err != nil || added.Auto {
+		t.Fatalf("Add = %+v, %v; want auto off", added, err)
 	}
-	if m.State().SubscriptionsRev == rev {
-		t.Error("revision unchanged after SetManual")
+	tree(t, sub.ParentDir, map[string]string{"Other/000 - Other [PL3].info.json": playlistInfo("PL3", "Other")})
+	imp, err := m.Import(context.Background(), sub.ParentDir)
+	if err != nil || len(imp.Added) != 1 || imp.Added[0].Auto {
+		t.Fatalf("Import = %+v, %v; want one subscription with auto off", imp, err)
 	}
-	if got, _ := s.Subscription("PL1"); !got.Manual {
-		t.Error("manual flag not stored")
-	}
-	if _, err := m.CheckPlaylist(context.Background(), "PL1"); err != nil {
+
+	if _, err := m.CheckPlaylist(context.Background(), "PL2"); err != nil {
 		t.Fatal(err)
 	}
 	time.Sleep(50 * time.Millisecond)
-	if len(dl.started) != 0 {
-		t.Error("a check queued a manual playlist")
+	if dl.startedCount() != 0 {
+		t.Error("a check queued a playlist with automatic download off")
 	}
-	if got, _ := s.Subscription("PL1"); got.LastCheck == nil || got.LastCheck.Missing != 2 || got.Title != "New title" {
-		t.Errorf("manual check not recorded: %+v", got)
+	if got, _ := s.Subscription("PL2"); got.LastCheck == nil || got.LastCheck.Missing != 2 || got.Title != "New title" {
+		t.Errorf("check not recorded: %+v", got)
 	}
-	if _, err := m.Download(context.Background(), "PL1"); err != nil {
+	if _, err := m.Download(context.Background(), "PL2"); err != nil {
 		t.Fatal(err)
 	}
-	eventually(t, "manual download", func() bool { return dl.isRunning(sub.URL) })
-	if err := m.SetManual("nope", true); !errors.Is(err, ErrNotFound) {
-		t.Errorf("SetManual unknown: %v", err)
+	eventually(t, "download on request", func() bool { return dl.startedCount() == 1 })
+
+	rev := m.State().SubscriptionsRev
+	if err := m.SetAuto("PL3", true); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Subscription("PL3"); !got.Auto || m.State().SubscriptionsRev == rev {
+		t.Errorf("SetAuto not stored: %+v", got)
+	}
+	if err := m.SetAuto("nope", true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetAuto unknown: %v", err)
 	}
 }
 
