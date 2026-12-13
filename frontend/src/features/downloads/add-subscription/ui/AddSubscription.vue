@@ -52,7 +52,7 @@
       const res = await DownloadService.ImportLibrary(libraryPath.value)
       const parts = [`${res.added?.length ?? 0} added`, `${res.existing} already subscribed`]
       if (res.conflicts?.length) parts.push(`${res.conflicts.length} found in another folder (kept as subscribed)`)
-      if (res.withoutUrl) parts.push(`${res.withoutUrl} folders without a YouTube playlist URL`)
+      if (res.withoutUrl) parts.push(`${res.withoutUrl} folders without a playlist URL`)
       message.value = { kind: 'ok', text: `Import of ${libraryPath.value}: ${parts.join(', ')}.` }
     } catch (err) {
       message.value = { kind: 'error', text: errorText(err) }
@@ -75,7 +75,8 @@
       <input
         v-model="url"
         type="url"
-        placeholder="https://www.youtube.com/playlist?list=…"
+        placeholder="Playlist or channel URL (YouTube playlist, @channel/videos, /shorts, other sites)"
+        title="A YouTube playlist, a channel tab (a channel without a tab means its videos), or a playlist of another site yt-dlp supports"
         class="w-full px-3 py-2 text-white bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500" />
       <div class="flex gap-2">
         <input
@@ -99,7 +100,7 @@
         <button
           type="button"
           :disabled="!libraryPath || busy"
-          :title="libraryPath ? `Subscribe to every YouTube playlist folder in ${libraryPath}` : 'Open a library folder on the home page first'"
+          :title="libraryPath ? `Subscribe to every playlist folder in ${libraryPath} whose 000 - *.info.json has a playlist URL` : 'Open a library folder on the home page first'"
           class="px-4 py-2 rounded-lg bg-gray-700 text-gray-100 hover:bg-gray-600 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
           @click="importLibrary">
           Import from the current library
