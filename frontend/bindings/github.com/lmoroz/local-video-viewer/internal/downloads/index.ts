@@ -3,10 +3,15 @@
 
 export type {
     CheckResult,
+    CheckSummary,
     CurrentVideo,
     Entry,
     FinishedJob,
+    ImportConflict,
+    ImportResult,
     JobState,
     QueueState,
-    State
+    Settings,
+    State,
+    Subscription
 } from "./models.js";

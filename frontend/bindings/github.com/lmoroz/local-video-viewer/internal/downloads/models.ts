@@ -53,6 +53,39 @@ export interface CheckResult {
 }
 
 /**
+ * CheckSummary is the persisted outcome of the last check of a playlist.
+ */
+export interface CheckSummary {
+    "at": string;
+    "title"?: string;
+    "total": number;
+    "missing": number;
+    "unavailable": number;
+    "upcoming": number;
+
+    /**
+     * TitleChanged and FolderMismatch copy the CheckResult flags; a playlist
+     * with FolderMismatch is not downloaded (it would get a second folder).
+     */
+    "titleChanged"?: boolean;
+    "folderMismatch"?: boolean;
+    "existingDir"?: string;
+    "targetDir"?: string;
+
+    /**
+     * RenamedFrom is the old playlist folder the check renamed to TargetDir
+     * to avoid a second folder; RenameError says why it could not.
+     */
+    "renamedFrom"?: string;
+    "renameError"?: string;
+
+    /**
+     * Error is set when the check failed; the counts are zero then.
+     */
+    "error"?: string;
+}
+
+/**
  * CurrentVideo is the video a running playlist is downloading.
  */
 export interface CurrentVideo {
@@ -91,6 +124,40 @@ export interface FinishedJob {
     "error": string;
     "cancelled": boolean;
     "finishedAt": string;
+}
+
+/**
+ * ImportConflict is a playlist found in a parent folder other than the one it
+ * is subscribed with (or found twice in one import). The existing
+ * subscription is kept.
+ */
+export interface ImportConflict {
+    "playlistId": string;
+    "dir": string;
+
+    /**
+     * the parent folder kept for the playlist
+     */
+    "parentDir": string;
+}
+
+/**
+ * ImportResult describes what ImportLibrary did.
+ */
+export interface ImportResult {
+    "added": Subscription[] | null;
+
+    /**
+     * Existing counts playlists that were already subscribed with the same parent folder.
+     */
+    "existing": number;
+    "conflicts": ImportConflict[] | null;
+
+    /**
+     * WithoutURL counts playlist folders with no YouTube playlist URL in their
+     * "000 - *.info.json" (courses converted by process-courses.js, old downloads).
+     */
+    "withoutUrl": number;
 }
 
 /**
@@ -133,6 +200,32 @@ export interface QueueState {
 }
 
 /**
+ * Settings configure downloads.
+ */
+export interface Settings {
+    /**
+     * YtDlpPath is the yt-dlp executable; empty means yt-dlp from PATH.
+     */
+    "ytDlpPath": string;
+
+    /**
+     * Concurrency is how many playlists download at once.
+     */
+    "concurrency": number;
+
+    /**
+     * CheckOnStart checks the subscriptions when the app starts.
+     */
+    "checkOnStart": boolean;
+
+    /**
+     * CheckIntervalHours skips, on start, playlists checked less than this many
+     * hours ago.
+     */
+    "checkIntervalHours": number;
+}
+
+/**
  * State is what the UI shows about downloads.
  */
 export interface State {
@@ -142,4 +235,36 @@ export interface State {
      * Checking lists the playlists being checked right now.
      */
     "checking": string[] | null;
+    "settings": Settings;
+
+    /**
+     * SubscriptionsRev changes whenever the subscriptions change: the UI
+     * reloads them then instead of receiving them with every progress update.
+     */
+    "subscriptionsRev": number;
+}
+
+/**
+ * Subscription is a playlist kept up to date: yt-dlp runs on URL with
+ * ParentDir as the working directory, so the playlist folder, the file names
+ * and archive.txt come from the user's yt-dlp config exactly as in a manual run.
+ */
+export interface Subscription {
+    "playlistId": string;
+    "url": string;
+    "parentDir": string;
+
+    /**
+     * Title is the playlist title from the library (on import) or from the
+     * last successful check.
+     */
+    "title"?: string;
+
+    /**
+     * Manual: checks record what is missing but never queue the playlist; it
+     * downloads only on request (for large backlogs kept partial on purpose).
+     */
+    "manual"?: boolean;
+    "addedAt": string;
+    "lastCheck"?: CheckSummary | null;
 }

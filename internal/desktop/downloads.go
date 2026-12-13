@@ -34,10 +34,43 @@ func NewDownloadService(m *downloads.Manager) *DownloadService {
 // DownloadsStateEvent.
 func (s *DownloadService) State() downloads.State { return s.m.State() }
 
+// Subscriptions returns the subscriptions with their last check; reload
+// them when State.SubscriptionsRev changes.
+func (s *DownloadService) Subscriptions() []downloads.Subscription { return s.m.Subscriptions() }
+
+// AddSubscription subscribes to a YouTube playlist; yt-dlp will run in
+// parentDir, which must exist.
+func (s *DownloadService) AddSubscription(url, parentDir string) (downloads.Subscription, error) {
+	return s.m.Add(url, parentDir)
+}
+
+// RemoveSubscription unsubscribes (stopping its download); files stay.
+func (s *DownloadService) RemoveSubscription(playlistID string) error { return s.m.Remove(playlistID) }
+
+// SetManual turns automatic downloading of a playlist off (true) or on.
+func (s *DownloadService) SetManual(playlistID string, manual bool) error {
+	return s.m.SetManual(playlistID, manual)
+}
+
+// ImportLibrary subscribes to every YouTube playlist folder under root.
+func (s *DownloadService) ImportLibrary(ctx context.Context, root string) (downloads.ImportResult, error) {
+	return s.m.Import(ctx, root)
+}
+
+// SetSettings validates and stores the download settings.
+func (s *DownloadService) SetSettings(settings downloads.Settings) error {
+	return s.m.SetSettings(settings)
+}
+
 // CheckPlaylist checks one subscription on YouTube and queues it when videos
-// are missing.
+// are missing (unless it is manual).
 func (s *DownloadService) CheckPlaylist(ctx context.Context, playlistID string) (downloads.CheckResult, error) {
 	return s.m.CheckPlaylist(ctx, playlistID)
+}
+
+// Download checks one subscription and queues it, manual or not.
+func (s *DownloadService) Download(ctx context.Context, playlistID string) (downloads.CheckResult, error) {
+	return s.m.Download(ctx, playlistID)
 }
 
 // CheckAll checks every subscription in the background, one at a time, and
@@ -55,9 +88,6 @@ func (s *DownloadService) CheckAll() bool {
 
 // Cancel removes a playlist from the queue or stops its download.
 func (s *DownloadService) Cancel(playlistID string) bool { return s.m.Cancel(playlistID) }
-
-// SetConcurrency sets how many playlists download at once (1–5).
-func (s *DownloadService) SetConcurrency(n int) error { return s.m.SetConcurrency(n) }
 
 // StateEmitter sends the download state to the frontend at most once per
 // interval: progress changes many times a second.

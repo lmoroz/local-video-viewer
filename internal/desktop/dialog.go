@@ -19,10 +19,14 @@ type DialogService struct{}
 
 // PickFolder shows the native folder selection dialog over the calling window
 // and returns the chosen folder, or "" when nothing was chosen. The dialog
-// opens in startDir when that is an existing folder.
-func (DialogService) PickFolder(ctx context.Context, startDir string) string {
+// opens in startDir when that is an existing folder; an empty title means
+// "Select the library folder".
+func (DialogService) PickFolder(ctx context.Context, startDir, title string) string {
+	if title == "" {
+		title = "Select the library folder"
+	}
 	dialog := application.Get().Dialog.OpenFile().
-		SetTitle("Select the library folder").
+		SetTitle(title).
 		CanChooseDirectories(true).
 		CanChooseFiles(false).
 		SetDirectory(existingDir(startDir))
