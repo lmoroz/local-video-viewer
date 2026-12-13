@@ -208,7 +208,7 @@ func TestQueueProgress(t *testing.T) {
 	if j.Errors == nil {
 		t.Error("errors is nil (null in JSON), want an empty list")
 	}
-	if j.Current == nil || *j.Current != (CurrentVideo{ID: "a1", Title: "First", Downloaded: 5, Total: 10}) {
+	if c := j.Current; c == nil || c.ID != "a1" || c.Title != "First" || c.Downloaded != 5 || c.Total != 10 || c.Phase != PhaseDownloading {
 		t.Errorf("current = %+v", j.Current)
 	}
 	if j.StartedAt == nil || j.Total != 3 || j.Done != 0 || j.Remaining != 3 {
@@ -239,6 +239,78 @@ func TestQueueProgress(t *testing.T) {
 	f := q.State().Finished[0]
 	if f.Downloaded != 1 || f.Remaining != 2 || f.Error != "yt-dlp: a2: Private video" || f.Cancelled || f.FinishedAt.IsZero() {
 		t.Errorf("finished = %+v", f)
+	}
+}
+
+// TestQueuePhases follows one video the way yt-dlp reports it (#41 measurement):
+// item, info, formats, a pause, the video file, a pause, the audio file,
+// post-processing, done.
+func TestQueuePhases(t *testing.T) {
+	dl := newFakeDownloader()
+	q := NewQueue(dl, 1, nil, nil)
+	defer q.Close()
+	now := time.Date(2026, 12, 13, 12, 0, 0, 0, time.UTC)
+	q.now = func() time.Time { return now }
+	q.Enqueue(qsub("A"), missing("v1"))
+	eventually(t, "A running", func() bool { return dl.isRunning("A") })
+	cur := func() CurrentVideo {
+		t.Helper()
+		c := q.State().Running[0].Current
+		if c == nil {
+			t.Fatal("no current video")
+		}
+		return *c
+	}
+
+	dl.emit("A", DownloadEvent{Kind: EventItem, Item: 20, Items: 20})
+	if c := cur(); c.Phase != PhasePreparing || c.Item != 20 || c.Items != 20 || c.ID != "" {
+		t.Errorf("after item: %+v", c)
+	}
+	dl.emit("A", DownloadEvent{Kind: EventStart, VideoID: "v1", Title: "С Новым Годом"})
+	dl.emit("A", DownloadEvent{Kind: EventFormats, VideoID: "v1", Formats: []string{"136", "251"}})
+	dl.emit("A", DownloadEvent{Kind: EventSleep, Seconds: 56.11})
+	c := cur()
+	if c.Phase != PhaseSleeping || c.SleepUntil == nil || !c.SleepUntil.Equal(now.Add(56110*time.Millisecond)) || c.Files != 2 || c.Item != 20 || c.Title != "С Новым Годом" {
+		t.Errorf("sleeping: %+v", c)
+	}
+
+	dl.emit("A", DownloadEvent{Kind: EventProgress, VideoID: "v1", FormatID: "136", VCodec: "avc1", ACodec: "none", Downloaded: 5, Total: 10})
+	if c := cur(); c.Phase != PhaseDownloading || c.File != 1 || c.Files != 2 || c.FileKind != "video" || c.SleepUntil != nil || c.Downloaded != 5 {
+		t.Errorf("video file: %+v", c)
+	}
+	dl.emit("A", DownloadEvent{Kind: EventSleep, Seconds: 20})
+	if c := cur(); c.Phase != PhaseSleeping || c.Downloaded != 0 || c.Total != 0 || c.File != 1 {
+		t.Errorf("second pause: %+v", c)
+	}
+	dl.emit("A", DownloadEvent{Kind: EventProgress, VideoID: "v1", FormatID: "251", VCodec: "none", ACodec: "opus", Downloaded: 3, Total: 4})
+	if c := cur(); c.Phase != PhaseDownloading || c.File != 2 || c.FileKind != "audio" {
+		t.Errorf("audio file: %+v", c)
+	}
+	dl.emit("A", DownloadEvent{Kind: EventPostprocess, VideoID: "v1", Status: "started", Step: "Merger"})
+	if c := cur(); c.Phase != PhaseProcessing || c.Step != "Merger" {
+		t.Errorf("merging: %+v", c)
+	}
+	dl.emit("A", DownloadEvent{Kind: EventPostprocess, VideoID: "PLx", Status: "started", Step: "Concat"}) // the playlist's own step
+	if c := cur(); c.Step != "Merger" || c.ID != "v1" {
+		t.Errorf("a playlist step changed the video: %+v", c)
+	}
+	dl.emit("A", DownloadEvent{Kind: EventDone, VideoID: "v1"})
+	if s := q.State(); s.Running[0].Current != nil || s.Running[0].Done != 1 {
+		t.Errorf("after done: %+v", s.Running[0])
+	}
+}
+
+func TestFileKind(t *testing.T) {
+	for _, c := range []struct{ v, a, want string }{
+		{"avc1.4d401e", "none", "video"},
+		{"none", "opus", "audio"},
+		{"avc1", "mp4a", ""},
+		{"NA", "NA", ""},
+		{"", "", ""},
+	} {
+		if got := fileKind(c.v, c.a); got != c.want {
+			t.Errorf("fileKind(%q, %q) = %q, want %q", c.v, c.a, got, c.want)
+		}
 	}
 }
 

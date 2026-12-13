@@ -11,12 +11,16 @@ import (
 // EventKind is the kind of a DownloadEvent.
 type EventKind string
 
-// Kinds of DownloadEvent.
+// Kinds of DownloadEvent, in the order yt-dlp goes through a video.
 const (
-	EventStart    EventKind = "start"    // a video starts downloading
-	EventProgress EventKind = "progress" // bytes of the current file
-	EventDone     EventKind = "done"     // a video is downloaded and moved into place
-	EventError    EventKind = "error"    // yt-dlp reported an error (it goes on with the next video)
+	EventItem        EventKind = "item"        // the next playlist item is being prepared (Item of Items)
+	EventStart       EventKind = "start"       // a video's info is known (VideoID, Title)
+	EventFormats     EventKind = "formats"     // the files the video is made of (Formats: video and audio)
+	EventSleep       EventKind = "sleep"       // yt-dlp pauses before the next file (Seconds; the user's --sleep-interval)
+	EventProgress    EventKind = "progress"    // bytes of the current file (FormatID, VCodec, ACodec)
+	EventPostprocess EventKind = "postprocess" // a post-processing step starts or ends (Step, Status)
+	EventDone        EventKind = "done"        // a video is downloaded and moved into place
+	EventError       EventKind = "error"       // yt-dlp reported an error (it goes on with the next video)
 )
 
 // DownloadEvent is a progress report of a running download.
@@ -27,6 +31,14 @@ type DownloadEvent struct {
 	Downloaded int64
 	Total      int64 // 0 when unknown
 	Message    string
+
+	Item, Items  int      // EventItem
+	Formats      []string // EventFormats
+	Seconds      float64  // EventSleep
+	FormatID     string   // EventProgress
+	VCodec       string   // EventProgress: "none" for an audio file
+	ACodec       string   // EventProgress: "none" for a video-only file
+	Step, Status string   // EventPostprocess: the post-processor name, "started" or "finished"
 }
 
 // Downloader downloads a playlist.
@@ -42,12 +54,39 @@ const (
 	closeTimeout    = 10 * time.Second
 )
 
-// CurrentVideo is the video a running playlist is downloading.
+// Phases of the current video.
+const (
+	PhasePreparing   = "preparing"   // yt-dlp reads the video page and picks the formats
+	PhaseSleeping    = "sleeping"    // the pause before a file (the user's --sleep-interval)
+	PhaseDownloading = "downloading" // a file is being transferred
+	PhaseProcessing  = "processing"  // merging, metadata, thumbnail, moving into place
+)
+
+// CurrentVideo is the video a running playlist is downloading and what yt-dlp
+// is doing with it: a video is usually two files (video and audio), each
+// preceded by a pause, then merged and tagged.
 type CurrentVideo struct {
-	ID         string `json:"id"`
-	Title      string `json:"title"`
-	Downloaded int64  `json:"downloaded"`
-	Total      int64  `json:"total"`
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Phase string `json:"phase"`
+	// Item of Items is the position in the playlist.
+	Item  int `json:"item"`
+	Items int `json:"items"`
+	// File of Files is the file being downloaded; FileKind is "video",
+	// "audio" or "" (a single file holding both, or unknown).
+	File     int    `json:"file"`
+	Files    int    `json:"files"`
+	FileKind string `json:"fileKind"`
+	// Downloaded and Total are the bytes of the current file.
+	Downloaded int64 `json:"downloaded"`
+	Total      int64 `json:"total"`
+	// SleepUntil is when the current pause ends (PhaseSleeping).
+	SleepUntil *time.Time `json:"sleepUntil"`
+	// Step is the post-processor at work (PhaseProcessing): Merger, Metadata,
+	// EmbedThumbnail, MoveFiles…
+	Step string `json:"step"`
+
+	formats []string // format IDs of the files, in download order
 }
 
 // JobState is a playlist waiting in or running in the queue.
@@ -124,6 +163,11 @@ func (j *job) state() JobState {
 	s.Done = s.Total - s.Remaining
 	if j.current != nil {
 		c := *j.current
+		c.formats = nil
+		if c.SleepUntil != nil {
+			t := *c.SleepUntil
+			c.SleepUntil = &t
+		}
 		s.Current = &c
 	}
 	if !j.startedAt.IsZero() {
@@ -324,16 +368,39 @@ func (q *Queue) run(ctx context.Context, j *job) {
 func (q *Queue) handle(j *job, ev DownloadEvent) {
 	q.mu.Lock()
 	switch ev.Kind {
+	case EventItem:
+		j.current = &CurrentVideo{Phase: PhasePreparing, Item: ev.Item, Items: ev.Items}
 	case EventStart:
-		j.current = &CurrentVideo{ID: ev.VideoID, Title: ev.Title}
+		c := j.video(ev.VideoID)
+		c.Title = ev.Title
+	case EventFormats:
+		c := j.video(ev.VideoID)
+		c.formats, c.Files = slices.Clone(ev.Formats), len(ev.Formats)
+	case EventSleep:
+		c := j.video("")
+		until := q.now().Add(time.Duration(ev.Seconds * float64(time.Second)))
+		c.Phase, c.SleepUntil, c.Downloaded, c.Total = PhaseSleeping, &until, 0, 0
 	case EventProgress:
-		if j.current == nil || j.current.ID != ev.VideoID {
-			j.current = &CurrentVideo{ID: ev.VideoID}
+		c := j.video(ev.VideoID)
+		c.Phase, c.SleepUntil, c.Step = PhaseDownloading, nil, ""
+		c.Downloaded, c.Total = ev.Downloaded, ev.Total
+		if i := slices.Index(c.formats, ev.FormatID); i >= 0 {
+			c.File = i + 1
+		} else if c.File == 0 {
+			c.File = 1
 		}
-		j.current.Downloaded, j.current.Total = ev.Downloaded, ev.Total
+		c.FileKind = fileKind(ev.VCodec, ev.ACodec)
+	case EventPostprocess:
+		// Steps of another ID belong to the playlist itself (its metafiles).
+		if j.current != nil && (j.current.ID == "" || j.current.ID == ev.VideoID) && ev.Status == "started" {
+			j.current.ID = ev.VideoID
+			j.current.Phase, j.current.SleepUntil, j.current.Step = PhaseProcessing, nil, ev.Step
+		}
 	case EventDone:
 		delete(j.pending, ev.VideoID)
-		j.current = nil
+		if j.current != nil && j.current.ID == ev.VideoID {
+			j.current = nil
+		}
 	case EventError:
 		j.errors = append(j.errors, ev.Message)
 		if len(j.errors) > maxJobErrors {
@@ -342,6 +409,34 @@ func (q *Queue) handle(j *job, ev DownloadEvent) {
 	}
 	q.mu.Unlock()
 	q.onChange()
+}
+
+// video returns the current video, starting a new one when id names another
+// video (an empty id matches whatever is current).
+func (j *job) video(id string) *CurrentVideo {
+	c := j.current
+	if c == nil || (id != "" && c.ID != "" && c.ID != id) {
+		c = &CurrentVideo{Phase: PhasePreparing}
+		if j.current != nil {
+			c.Item, c.Items = j.current.Item, j.current.Items
+		}
+		j.current = c
+	}
+	if id != "" {
+		c.ID = id
+	}
+	return c
+}
+
+// fileKind tells a video-only from an audio-only file by its codecs.
+func fileKind(vcodec, acodec string) string {
+	switch {
+	case vcodec == "none" && acodec != "" && acodec != "none":
+		return "audio"
+	case acodec == "none" && vcodec != "" && vcodec != "none":
+		return "video"
+	}
+	return ""
 }
 
 func (q *Queue) findRunning(id string) int {

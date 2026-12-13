@@ -29,12 +29,29 @@ func TestMain(m *testing.M) {
 			}
 		}
 		os.Exit(0)
-	case "download": // what Download asks yt-dlp to print, with noise around it
-		fmt.Print("[lvv-start] v1 Новое видео [часть 1]\r\n")
-		fmt.Print("[lvv-progress] v1 1024 4096.5\n[lvv-progress] v1 NA NA\n")
+	case "download": // yt-dlp's own lines and the progress templates on stdout, the marks in the file
+		marks := ""
+		for i, a := range os.Args {
+			if a == "--print-to-file" && i+2 < len(os.Args) {
+				marks = strings.ReplaceAll(os.Args[i+2], "%%", "%")
+			}
+		}
+		mark := func(s string) {
+			f, _ := os.OpenFile(marks, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+			f.WriteString(s)
+			f.Close()
+		}
+		fmt.Print("[youtube:tab] PLx: Downloading webpage\n[download] v0: Old has already been recorded in the archive\n")
+		fmt.Print("[download] Downloading item 2 of 3\r\n")
+		mark("[lvv-start] v1 Новое видео [часть 1]\n")
+		fmt.Print("[info] v1: Downloading 1 format(s): 136+251\n")
+		fmt.Print("[download] Sleeping 1.50 seconds ...\n")
+		fmt.Print("[lvv-progress] v1 136 avc1.4d401e none downloading 1024 4096.5\n")
+		fmt.Print("[lvv-progress] v1 251 none opus finished 10 NA\n")
 		fmt.Print("unrelated line\n[lvv-progress] broken\n")
-		fmt.Print("[lvv-done] v1\r\n[lvv-sta")
-		fmt.Print("rt] v2 Second\n")
+		fmt.Print("[lvv-pp] v1 started Merger\n[Merger] Merging formats into \"x.mkv\"\n")
+		mark("[lvv-done] v1\n[lvv-sta")
+		mark("rt] v2 Second") // no newline at the end: read when the watch stops
 		fmt.Fprint(os.Stderr, "WARNING: slow\nERROR: [youtube] v3: Private video\n")
 		os.Exit(1) // yt-dlp exits 1 when any video failed
 	case "fail":

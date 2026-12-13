@@ -7,9 +7,11 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"reflect"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 )
@@ -66,60 +68,104 @@ func TestDownload(t *testing.T) {
 	if err == nil || err.Error() != "yt-dlp: [youtube] v3: Private video" {
 		t.Errorf("err = %v", err)
 	}
-	want := []DownloadEvent{
-		{Kind: EventStart, VideoID: "v1", Title: "Новое видео [часть 1]"},
-		{Kind: EventProgress, VideoID: "v1", Downloaded: 1024, Total: 4096},
-		{Kind: EventProgress, VideoID: "v1"},
-		{Kind: EventDone, VideoID: "v1"},
-		{Kind: EventStart, VideoID: "v2", Title: "Second"},
-	}
-	var stdout []DownloadEvent
-	var stderr []string
+	// stdout, stderr and the marks file are read separately: compare per source.
+	byKind := map[EventKind][]DownloadEvent{}
 	for _, ev := range events {
-		if ev.Kind == EventError {
-			stderr = append(stderr, ev.Message)
-		} else {
-			stdout = append(stdout, ev)
+		byKind[ev.Kind] = append(byKind[ev.Kind], ev)
+	}
+	check := func(kind EventKind, want ...DownloadEvent) {
+		t.Helper()
+		got := byKind[kind]
+		if len(got) != len(want) {
+			t.Errorf("%s events = %+v, want %+v", kind, got, want)
+			return
 		}
-	}
-	if !slices.Equal(stdout, want) {
-		t.Errorf("events = %+v, want %+v", stdout, want)
-	}
-	if !slices.Equal(stderr, []string{"[youtube] v3: Private video"}) {
-		t.Errorf("errors = %q", stderr)
-	}
-}
-
-func TestDownloadArgs(t *testing.T) {
-	// --print implies --simulate: without --no-simulate nothing would be downloaded.
-	if !slices.Contains(downloadArgs, "--no-simulate") || !slices.Contains(downloadArgs, "--encoding") {
-		t.Errorf("downloadArgs = %q", downloadArgs)
-	}
-	for _, a := range downloadArgs {
-		for _, banned := range []string{"-o", "--output", "--paths", "-P", "--download-archive", "--no-download-archive", "--config-location", "--ignore-config"} {
-			if a == banned {
-				t.Errorf("downloadArgs override the user's config with %s", a)
+		for i := range want {
+			want[i].Kind = kind
+			if !reflect.DeepEqual(got[i], want[i]) {
+				t.Errorf("%s event %d = %+v, want %+v", kind, i, got[i], want[i])
 			}
 		}
 	}
+	check(EventItem, DownloadEvent{Item: 2, Items: 3})
+	check(EventStart, DownloadEvent{VideoID: "v1", Title: "Новое видео [часть 1]"}, DownloadEvent{VideoID: "v2", Title: "Second"})
+	check(EventFormats, DownloadEvent{VideoID: "v1", Formats: []string{"136", "251"}})
+	check(EventSleep, DownloadEvent{Seconds: 1.5})
+	check(EventProgress,
+		DownloadEvent{VideoID: "v1", FormatID: "136", VCodec: "avc1.4d401e", ACodec: "none", Downloaded: 1024, Total: 4096},
+		DownloadEvent{VideoID: "v1", FormatID: "251", VCodec: "none", ACodec: "opus", Downloaded: 10})
+	check(EventPostprocess, DownloadEvent{VideoID: "v1", Status: "started", Step: "Merger"})
+	check(EventDone, DownloadEvent{VideoID: "v1"})
+	check(EventError, DownloadEvent{Message: "[youtube] v3: Private video"})
 }
 
-func TestParseDownloadLine(t *testing.T) {
-	for line, want := range map[string]DownloadEvent{
-		"[lvv-start] id title with  spaces": {Kind: EventStart, VideoID: "id", Title: "title with  spaces"},
-		"[lvv-start] id":                    {Kind: EventStart, VideoID: "id"},
-		"[lvv-progress] id 10 NA":           {Kind: EventProgress, VideoID: "id", Downloaded: 10},
-		"[lvv-progress] id 10 1.5e3":        {Kind: EventProgress, VideoID: "id", Downloaded: 10, Total: 1500},
-		"[lvv-done] id\r":                   {Kind: EventDone, VideoID: "id"},
-	} {
-		if got, ok := parseDownloadLine(line); !ok || got != want {
-			t.Errorf("parseDownloadLine(%q) = %+v, %v; want %+v", line, got, ok, want)
+func TestDownloadArgs(t *testing.T) {
+	args := append(append([]string{}, downloadArgs...), marksArgs(`C:\t\marks 100%.txt`)...)
+	for _, a := range args {
+		switch a {
+		// --print forces --quiet: the pauses and post-processing lines would be lost.
+		case "--print", "-O", "-q", "--quiet":
+			t.Errorf("download args contain %s", a)
+		// The user's config decides names, archive and cookies.
+		case "-o", "--output", "--paths", "-P", "--download-archive", "--no-download-archive", "--config-location", "--ignore-config", "--cookies":
+			t.Errorf("download args override the user's config with %s", a)
 		}
 	}
-	for _, line := range []string{"", "[lvv-start] ", "[lvv-done] ", "[lvv-progress] id 10", "[download] 10%"} {
-		if got, ok := parseDownloadLine(line); ok {
-			t.Errorf("parseDownloadLine(%q) = %+v, want no event", line, got)
+	if !slices.Contains(args, "--no-simulate") || !slices.Contains(args, "--encoding") {
+		t.Errorf("args = %q", args)
+	}
+	if !slices.Contains(args, `C:\t\marks 100%%.txt`) {
+		t.Errorf("marks file not escaped for the output template: %q", args)
+	}
+}
+
+func TestParseOutputLine(t *testing.T) {
+	for line, want := range map[string]DownloadEvent{
+		"[lvv-start] id title with  spaces":                 {Kind: EventStart, VideoID: "id", Title: "title with  spaces"},
+		"[lvv-done] id\r":                                   {Kind: EventDone, VideoID: "id"},
+		"[lvv-progress] id 136 avc1 none downloading 10 NA": {Kind: EventProgress, VideoID: "id", FormatID: "136", VCodec: "avc1", ACodec: "none", Downloaded: 10},
+		"[lvv-progress] id 18 avc1 mp4a finished 10 1.5e3":  {Kind: EventProgress, VideoID: "id", FormatID: "18", VCodec: "avc1", ACodec: "mp4a", Downloaded: 10, Total: 1500},
+		"[lvv-pp] id finished EmbedThumbnail":               {Kind: EventPostprocess, VideoID: "id", Status: "finished", Step: "EmbedThumbnail"},
+		"[download] Downloading item 20 of 20":              {Kind: EventItem, Item: 20, Items: 20},
+		"[download] Sleeping 56.11 seconds ...":             {Kind: EventSleep, Seconds: 56.11},
+		"[download] Sleeping 3 seconds ...":                 {Kind: EventSleep, Seconds: 3},
+	} {
+		if got, ok := parseOutputLine(line); !ok || !reflect.DeepEqual(got, want) {
+			t.Errorf("parseOutputLine(%q) = %+v, %v; want %+v", line, got, ok, want)
 		}
+	}
+	got, ok := parseOutputLine("[info] 8DXwkC-j8hA: Downloading 1 format(s): 136+251")
+	if !ok || got.Kind != EventFormats || got.VideoID != "8DXwkC-j8hA" || !slices.Equal(got.Formats, []string{"136", "251"}) {
+		t.Errorf("formats line = %+v, %v", got, ok)
+	}
+	for _, line := range []string{"", "[lvv-start] ", "[lvv-done] ", "[lvv-progress] id 10", "[lvv-pp] id started",
+		"[download] 10%", "[download] Destination: x.mp4", "[info] Writing video metadata as JSON to: x"} {
+		if got, ok := parseOutputLine(line); ok {
+			t.Errorf("parseOutputLine(%q) = %+v, want no event", line, got)
+		}
+	}
+}
+
+func TestTailFile(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "marks.txt")
+	var mu sync.Mutex
+	var got []string
+	stop := tailFile(path, 10*time.Millisecond, func(l string) { mu.Lock(); got = append(got, l); mu.Unlock() })
+	appendTo := func(s string) {
+		f, err := os.OpenFile(path, os.O_APPEND|os.O_WRONLY|os.O_CREATE, 0o644)
+		if err != nil {
+			t.Fatal(err)
+		}
+		f.WriteString(s)
+		f.Close()
+	}
+	appendTo("one\ntw")
+	eventually(t, "first line", func() bool { mu.Lock(); defer mu.Unlock(); return len(got) == 1 })
+	appendTo("o\nthree")
+	eventually(t, "second line", func() bool { mu.Lock(); defer mu.Unlock(); return len(got) == 2 })
+	stop()
+	if !slices.Equal(got, []string{"one", "two", "three"}) {
+		t.Errorf("lines = %q", got)
 	}
 }
 
