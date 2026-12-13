@@ -16,25 +16,36 @@
 
     <div
       v-if="ytDlpError"
-      class="max-w-7xl mx-auto px-8 mb-6">
+      class="px-6 mb-6">
       <div class="rounded-xl border border-amber-500/40 bg-amber-950/60 px-5 py-3 text-amber-200 text-sm flex items-start gap-3">
         <i class="bi bi-exclamation-triangle text-lg leading-5" />
         <div>
           <div class="font-medium">yt-dlp cannot run: {{ ytDlpError }}</div>
-          <div class="text-amber-300/80">Checks and downloads wait until its path is set in the settings below.</div>
+          <div class="text-amber-300/80">Checks and downloads wait until its path is set in the settings.</div>
         </div>
       </div>
     </div>
 
-    <div class="max-w-7xl mx-auto px-8 pb-8 grid grid-cols-1 xl:grid-cols-3 gap-6">
-      <div class="xl:col-span-2 flex flex-col gap-6 min-w-0">
-        <DownloadQueue />
+    <!-- The table takes the whole width left of the sidebar; the sidebar stays in view and scrolls on its own. -->
+    <div class="px-6 pb-6 flex items-start gap-6">
+      <main class="flex-1 min-w-0">
         <SubscriptionList />
-      </div>
-      <div class="flex flex-col gap-6">
+      </main>
+      <aside class="sidebar w-[340px] shrink-0 sticky flex flex-col gap-6 overflow-y-auto">
+        <DownloadQueue />
         <AddSubscription />
         <DownloadSettings />
-      </div>
+      </aside>
     </div>
   </div>
 </template>
+
+<style scoped>
+  /* Below the sticky page header (its height + a gap) and above the window bottom. */
+  .sidebar {
+    --sidebar-top: 92px;
+    top: var(--sidebar-top);
+    max-height: calc(100dvh - var(--title-bar-height) - var(--sidebar-top) - 16px);
+    scrollbar-width: thin;
+  }
+</style>

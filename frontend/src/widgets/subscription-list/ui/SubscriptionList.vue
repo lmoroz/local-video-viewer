@@ -1,24 +1,29 @@
 <script setup>
   import { computed, ref } from 'vue'
-  import {
-    DownloadService,
-    checkAllProgress,
-    checkingAll,
-    checkingIds,
-    queuedJobs,
-    runningJobs,
-    subscriptions
-  } from '@/entities/downloads/model/useDownloads'
+  import { DownloadService, checkAllProgress, checkingAll, checkingIds, queuedJobs, runningJobs, subscriptions } from '@/entities/downloads/model/useDownloads'
 
   const FILTERS = {
     all: 'All',
-    missing: 'With missing videos',
+    missing: 'With videos to download',
+    localOnly: 'With videos gone from YouTube',
     problems: 'Needs attention',
     auto: 'Auto download on'
   }
 
+  // Count columns: the value comes from the last check; null means not known
+  // (checks made before 2.4.0 have no local counts, a failed check no remote ones).
+  const COLUMNS = [
+    { key: 'local', label: 'Disk', title: 'Videos in the playlist folder on disk' },
+    { key: 'total', label: 'YouTube', title: 'Videos in the playlist on YouTube' },
+    { key: 'unavailable', label: 'Unavail.', title: 'Private or deleted videos in the playlist on YouTube' },
+    { key: 'missing', label: 'To get', title: 'Available on YouTube and not downloaded yet' },
+    { key: 'localOnly', label: 'Local only', title: 'On disk, but unavailable on YouTube or no longer in the playlist' }
+  ]
+
   const filter = ref('all')
   const text = ref('')
+  const sortKey = ref('')
+  const sortDesc = ref(true)
   const confirmRemove = ref('')
   const actionError = ref('')
   let confirmTimer = null
@@ -38,6 +43,22 @@
     return `${Math.round(hours / 24)} days ago`
   }
 
+  /** @returns {number | null} */
+  const count = (sub, key) => {
+    const c = sub.lastCheck
+    if (!c) return null
+    if (key === 'local' || key === 'localOnly') return c[key] ?? null
+    return c.error ? null : c[key]
+  }
+
+  const countClass = (key, value) => {
+    if (value === null) return 'text-gray-600'
+    if (value === 0) return 'text-gray-600'
+    if (key === 'missing') return 'text-sky-300 font-semibold'
+    if (key === 'unavailable' || key === 'localOnly') return 'text-amber-400'
+    return 'text-gray-200'
+  }
+
   // One status per row, the most important first.
   const status = sub => {
     const id = sub.playlistId
@@ -47,7 +68,7 @@
     if (queuedIds.value.has(id)) return { kind: 'busy', icon: 'bi-hourglass-split', text: 'Queued' }
     if (!c) return { kind: 'muted', icon: 'bi-dash-circle', text: 'Not checked yet' }
     if (c.error) {
-      const gone = /does not exist/i.test(c.error)
+      const gone = c.gone || /does not exist/i.test(c.error)
       return { kind: 'error', icon: 'bi-x-octagon', text: gone ? 'Gone from YouTube' : 'Check failed', detail: c.error }
     }
     if (c.folderMismatch) {
@@ -58,9 +79,7 @@
         detail: `yt-dlp would download into "${folderName(c.targetDir)}" instead of "${folderName(c.existingDir)}". ${c.renameError || ''}`
       }
     }
-    if (c.missing > 0) {
-      return { kind: sub.auto ? 'info' : 'muted', icon: 'bi-cloud-download', text: `${c.missing} missing` }
-    }
+    if (c.missing > 0) return { kind: sub.auto ? 'info' : 'muted', icon: 'bi-cloud-download', text: 'Not complete' }
     return { kind: 'ok', icon: 'bi-check-circle', text: 'Up to date' }
   }
 
@@ -78,24 +97,50 @@
     return !!c && (!!c.error || c.folderMismatch)
   }
 
+  const byName = (a, b) => a.parentDir.localeCompare(b.parentDir) || (a.title || a.playlistId).localeCompare(b.title || b.playlistId)
+
+  const sortValue = (sub, key) => (key === 'checked' ? (sub.lastCheck ? Date.parse(sub.lastCheck.at) : null) : count(sub, key))
+
   const rows = computed(() => {
     const q = text.value.trim().toLowerCase()
-    return subscriptions.value
-      .filter(sub => {
-        const c = sub.lastCheck
-        if (filter.value === 'missing' && !(c && c.missing > 0)) return false
-        if (filter.value === 'problems' && !needsAttention(sub)) return false
-        if (filter.value === 'auto' && !sub.auto) return false
-        if (!q) return true
-        return [sub.title, sub.playlistId, sub.parentDir].some(v => (v || '').toLowerCase().includes(q))
-      })
-      .slice()
-      .sort((a, b) => a.parentDir.localeCompare(b.parentDir) || (a.title || a.playlistId).localeCompare(b.title || b.playlistId))
+    const list = subscriptions.value.filter(sub => {
+      const c = sub.lastCheck
+      if (filter.value === 'missing' && !(c && c.missing > 0)) return false
+      if (filter.value === 'localOnly' && !(count(sub, 'localOnly') > 0)) return false
+      if (filter.value === 'problems' && !needsAttention(sub)) return false
+      if (filter.value === 'auto' && !sub.auto) return false
+      if (!q) return true
+      return [sub.title, sub.playlistId, sub.parentDir].some(v => (v || '').toLowerCase().includes(q))
+    })
+    const key = sortKey.value
+    return list.slice().sort((a, b) => {
+      if (!key) return byName(a, b)
+      const va = sortValue(a, key)
+      const vb = sortValue(b, key)
+      // Unknown values go last in both directions.
+      if (va === null || vb === null) return va === vb ? byName(a, b) : va === null ? 1 : -1
+      return (sortDesc.value ? vb - va : va - vb) || byName(a, b)
+    })
   })
+
+  // Click: sort by the column (largest first); again: smallest first; a third time: back to by name.
+  const sortBy = key => {
+    if (sortKey.value !== key) {
+      sortKey.value = key
+      sortDesc.value = true
+    } else if (sortDesc.value) {
+      sortDesc.value = false
+    } else {
+      sortKey.value = ''
+    }
+  }
+
+  const sortIcon = key => (sortKey.value !== key ? '' : sortDesc.value ? 'bi-caret-down-fill' : 'bi-caret-up-fill')
 
   const counts = computed(() => ({
     all: subscriptions.value.length,
     missing: subscriptions.value.filter(s => s.lastCheck?.missing > 0).length,
+    localOnly: subscriptions.value.filter(s => count(s, 'localOnly') > 0).length,
     problems: subscriptions.value.filter(needsAttention).length,
     auto: subscriptions.value.filter(s => s.auto).length
   }))
@@ -160,9 +205,7 @@
         <i
           class="bi bi-arrow-repeat inline-block mr-1"
           :class="{ 'animate-spin': checkingAll }" />
-        <template v-if="checkingAll && checkAllProgress.total">
-          Checking {{ checkAllProgress.done }} / {{ checkAllProgress.total }}
-        </template>
+        <template v-if="checkingAll && checkAllProgress.total">Checking {{ checkAllProgress.done }} / {{ checkAllProgress.total }}</template>
         <template v-else>Check all</template>
       </button>
     </div>
@@ -184,115 +227,160 @@
       No playlists match.
     </p>
 
-    <table
+    <!-- Narrower than the columns need: scroll sideways instead of squeezing the titles away. -->
+    <div
       v-else
-      class="w-full text-sm table-fixed">
-      <thead class="text-left text-xs uppercase text-gray-500">
-        <tr>
-          <th class="py-2 pr-3 w-[34%]">Playlist</th>
-          <th class="py-2 pr-3 w-[12%]">Last check</th>
-          <th class="py-2 pr-3 w-[30%]">Status</th>
-          <th
-            class="py-2 pr-3 w-[8%] text-center"
-            title="Download new videos automatically after a check">
-            Auto
-          </th>
-          <th class="py-2 w-[16%]" />
-        </tr>
-      </thead>
-      <tbody class="divide-y divide-gray-800">
-        <tr
-          v-for="sub in rows"
-          :key="sub.playlistId"
-          class="align-top">
-          <td class="py-2 pr-3 min-w-0">
-            <a
-              :href="sub.url"
-              target="_blank"
-              rel="noopener"
-              class="block truncate text-gray-100 hover:text-blue-400"
-              :title="sub.url">
-              {{ sub.title || sub.playlistId }}
-            </a>
-            <!-- rtl truncates from the start: the end of a path is the part that tells folders apart -->
-            <div
-              class="path truncate text-xs text-gray-500 font-mono"
-              :title="sub.parentDir">
-              <bdi>{{ sub.parentDir }}</bdi>
-            </div>
-          </td>
-          <td
-            class="py-2 pr-3 text-gray-400"
-            :title="sub.lastCheck ? new Date(sub.lastCheck.at).toLocaleString() : ''">
-            {{ relativeTime(sub.lastCheck?.at) || '—' }}
-          </td>
-          <td class="py-2 pr-3">
-            <div
-              :class="statusClass[status(sub).kind]"
-              :title="status(sub).detail || ''"
-              class="flex items-center gap-1.5">
+      class="overflow-x-auto">
+      <table class="w-full min-w-[46rem] text-sm table-fixed">
+        <colgroup>
+          <col />
+          <col class="w-[4.5rem]" />
+          <col
+            v-for="col in COLUMNS"
+            :key="col.key"
+            class="w-[3.75rem]" />
+          <col class="w-40" />
+          <col class="w-11" />
+          <col class="w-[5.5rem]" />
+        </colgroup>
+        <thead class="text-left text-[11px] leading-tight uppercase text-gray-500 align-bottom">
+          <tr>
+            <th
+              class="py-2 pr-3 cursor-pointer select-none hover:text-gray-300"
+              title="Sort by folder and title"
+              @click="sortKey = ''">
+              Playlist
+            </th>
+            <th
+              class="py-2 pr-2 cursor-pointer select-none hover:text-gray-300"
+              title="When the playlist was last checked; click to sort"
+              @click="sortBy('checked')">
+              Checked
               <i
                 class="bi"
-                :class="[status(sub).icon, { 'animate-spin': status(sub).text === 'Checking…' }]" />
-              <span class="truncate">{{ status(sub).text }}</span>
-            </div>
-            <div
-              v-if="status(sub).detail"
-              class="text-xs text-gray-500 truncate"
-              :title="status(sub).detail">
-              {{ status(sub).detail }}
-            </div>
-            <div
-              v-if="sub.lastCheck?.renamedFrom"
-              class="text-xs text-gray-500 truncate"
-              :title="`${sub.lastCheck.renamedFrom} → ${sub.lastCheck.existingDir}`">
-              Folder renamed from "{{ folderName(sub.lastCheck.renamedFrom) }}"
-            </div>
-            <div
-              v-if="sub.lastCheck && (sub.lastCheck.unavailable || sub.lastCheck.upcoming)"
-              class="text-xs text-gray-500">
-              <span v-if="sub.lastCheck.unavailable">{{ sub.lastCheck.unavailable }} private/deleted</span>
-              <span v-if="sub.lastCheck.unavailable && sub.lastCheck.upcoming"> · </span>
-              <span v-if="sub.lastCheck.upcoming">{{ sub.lastCheck.upcoming }} upcoming</span>
-            </div>
-          </td>
-          <td class="py-2 pr-3 text-center">
-            <input
-              type="checkbox"
-              class="size-4 accent-blue-600 cursor-pointer"
-              :checked="sub.auto"
-              :title="sub.auto ? 'New videos download after every check' : 'Off: checks only report; download with the Download button'"
-              @change="setAuto(sub, $event.target.checked)" />
-          </td>
-          <td class="py-2 text-right whitespace-nowrap">
-            <button
-              type="button"
-              class="px-2 py-1 text-gray-300 hover:text-white cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-              title="Check now"
-              :disabled="checkingIds.has(sub.playlistId)"
-              @click="check(sub)">
-              <i class="bi bi-arrow-repeat" />
-            </button>
-            <button
-              type="button"
-              class="px-2 py-1 text-gray-300 hover:text-white cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
-              title="Download the missing videos now"
-              :disabled="!canDownload(sub)"
-              @click="download(sub)">
-              <i class="bi bi-download" />
-            </button>
-            <button
-              type="button"
-              class="px-2 py-1 cursor-pointer"
-              :class="confirmRemove === sub.playlistId ? 'text-red-400' : 'text-gray-400 hover:text-red-400'"
-              :title="confirmRemove === sub.playlistId ? 'Click again to unsubscribe (files stay)' : 'Unsubscribe (files stay)'"
-              @click="remove(sub)">
-              <i :class="confirmRemove === sub.playlistId ? 'bi bi-trash-fill' : 'bi bi-trash'" />
-            </button>
-          </td>
-        </tr>
-      </tbody>
-    </table>
+                :class="sortIcon('checked')" />
+            </th>
+            <th
+              v-for="col in COLUMNS"
+              :key="col.key"
+              class="py-2 pr-2 text-right cursor-pointer select-none hover:text-gray-300"
+              :title="`${col.title}; click to sort`"
+              @click="sortBy(col.key)">
+              <i
+                class="bi"
+                :class="sortIcon(col.key)" />
+              {{ col.label }}
+            </th>
+            <th class="py-2 pl-2 pr-2">Status</th>
+            <th
+              class="py-2 pr-1 text-center"
+              title="Download new videos automatically after a check">
+              Auto
+            </th>
+            <th class="py-2" />
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-gray-800">
+          <tr
+            v-for="sub in rows"
+            :key="sub.playlistId"
+            class="align-top hover:bg-white/[0.02]">
+            <td class="py-2 pr-3 min-w-0">
+              <a
+                :href="sub.url"
+                target="_blank"
+                rel="noopener"
+                class="block truncate text-gray-100 hover:text-blue-400"
+                :title="sub.url">
+                {{ sub.title || sub.playlistId }}
+              </a>
+              <!-- rtl truncates from the start: the end of a path is the part that tells folders apart -->
+              <div
+                class="path truncate text-xs text-gray-500 font-mono"
+                :title="sub.parentDir">
+                <bdi>{{ sub.parentDir }}</bdi>
+              </div>
+            </td>
+            <td
+              class="py-2 pr-2 text-gray-400 text-xs leading-5"
+              :title="sub.lastCheck ? new Date(sub.lastCheck.at).toLocaleString() : ''">
+              {{ relativeTime(sub.lastCheck?.at) || '—' }}
+            </td>
+            <td
+              v-for="col in COLUMNS"
+              :key="col.key"
+              class="py-2 pr-2 text-right tabular-nums"
+              :class="countClass(col.key, count(sub, col.key))"
+              :title="col.title">
+              {{ count(sub, col.key) ?? '—' }}
+              <div
+                v-if="col.key === 'unavailable' && sub.lastCheck?.upcoming && !sub.lastCheck.error"
+                class="text-xs text-gray-500"
+                title="Premieres and streams that have not started">
+                +{{ sub.lastCheck.upcoming }} soon
+              </div>
+            </td>
+            <td class="py-2 pl-2 pr-2 min-w-0">
+              <div
+                :class="statusClass[status(sub).kind]"
+                :title="status(sub).detail || ''"
+                class="flex items-center gap-1.5">
+                <i
+                  class="bi"
+                  :class="[status(sub).icon, { 'animate-spin': status(sub).text === 'Checking…' }]" />
+                <span class="truncate">{{ status(sub).text }}</span>
+              </div>
+              <div
+                v-if="status(sub).detail"
+                class="text-xs text-gray-500 truncate"
+                :title="status(sub).detail">
+                {{ status(sub).detail }}
+              </div>
+              <div
+                v-if="sub.lastCheck?.renamedFrom"
+                class="text-xs text-gray-500 truncate"
+                :title="`${sub.lastCheck.renamedFrom} → ${sub.lastCheck.existingDir}`">
+                Folder renamed from "{{ folderName(sub.lastCheck.renamedFrom) }}"
+              </div>
+            </td>
+            <td class="py-2 pr-1 text-center">
+              <input
+                type="checkbox"
+                class="size-4 accent-blue-600 cursor-pointer"
+                :checked="sub.auto"
+                :title="sub.auto ? 'New videos download after every check' : 'Off: checks only report; download with the Download button'"
+                @change="setAuto(sub, $event.target.checked)" />
+            </td>
+            <td class="py-2 text-right whitespace-nowrap">
+              <button
+                type="button"
+                class="px-1.5 py-1 text-gray-300 hover:text-white cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                title="Check now"
+                :disabled="checkingIds.has(sub.playlistId)"
+                @click="check(sub)">
+                <i class="bi bi-arrow-repeat" />
+              </button>
+              <button
+                type="button"
+                class="px-1.5 py-1 text-gray-300 hover:text-white cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
+                title="Download the missing videos now"
+                :disabled="!canDownload(sub)"
+                @click="download(sub)">
+                <i class="bi bi-download" />
+              </button>
+              <button
+                type="button"
+                class="px-1.5 py-1 cursor-pointer"
+                :class="confirmRemove === sub.playlistId ? 'text-red-400' : 'text-gray-400 hover:text-red-400'"
+                :title="confirmRemove === sub.playlistId ? 'Click again to unsubscribe (files stay)' : 'Unsubscribe (files stay)'"
+                @click="remove(sub)">
+                <i :class="confirmRemove === sub.playlistId ? 'bi bi-trash-fill' : 'bi bi-trash'" />
+              </button>
+            </td>
+          </tr>
+        </tbody>
+      </table>
+    </div>
   </section>
 </template>
 
