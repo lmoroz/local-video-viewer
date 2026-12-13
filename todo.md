@@ -18,6 +18,7 @@
 - [x] #33 Automatic download off by default
 - [x] #28 Check on start, live verification, docs, version 2.3.0
 - [x] #30 Subscribe to channel tabs and non-YouTube playlists
+- [ ] #43 Give every yt-dlp process its own copy of cookies.txt: parallel runs (concurrency > 1, or a check during a download) rewrite the same file on exit
 
 ## Frontend Tasks
 
