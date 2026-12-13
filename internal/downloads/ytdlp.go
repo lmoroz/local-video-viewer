@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -76,29 +78,50 @@ func (y YtDlp) FlatPlaylist(ctx context.Context, url, dir string) (Listing, erro
 	return Listing{JSON: stdout.Bytes(), Filenames: splitLines(string(raw))}, nil
 }
 
-// Markers of the lines Download asks yt-dlp to print.
+// Markers of the lines Download asks yt-dlp to write. Start and done go to a
+// file (--print-to-file, UTF-8; --print would force --quiet and hide the
+// pauses and post-processing lines). Progress lines come from the progress
+// templates on stdout.
 const (
-	markStart    = "[lvv-start] "
-	markProgress = "[lvv-progress] "
-	markDone     = "[lvv-done] "
+	markStart       = "[lvv-start] "
+	markDone        = "[lvv-done] "
+	markProgress    = "[lvv-progress] "
+	markPostprocess = "[lvv-pp] "
 )
 
-// downloadArgs are added in front of the playlist URL. --print implies --quiet
-// (only these lines and the progress reach stdout) and --simulate, hence the
-// explicit --no-simulate.
+// downloadArgs are added in front of the playlist URL; marksArgs add the marks
+// file. The title is not in the progress template: yt-dlp writes progress
+// lines in a legacy encoding even with --encoding utf-8 (measured: U+FFFD).
 var downloadArgs = []string{
 	"--encoding", "utf-8",
 	"--newline", "--progress", "--progress-delta", "1",
-	"--progress-template", "download:" + markProgress + "%(info.id)s %(progress.downloaded_bytes)s %(progress.total_bytes,total_bytes_estimate)s",
-	"--print", "video:" + markStart + "%(id)s %(title)s",
-	"--print", "after_move:" + markDone + "%(id)s",
+	"--progress-template", "download:" + markProgress +
+		"%(info.id)s %(info.format_id)s %(info.vcodec)s %(info.acodec)s %(progress.status)s %(progress.downloaded_bytes)s %(progress.total_bytes,total_bytes_estimate)s",
+	"--progress-template", "postprocess:" + markPostprocess + "%(info.id)s %(progress.status)s %(progress.postprocessor)s",
 	"--no-simulate",
+}
+
+func marksArgs(file string) []string {
+	f := strings.ReplaceAll(file, "%", "%%")
+	return []string{
+		"--print-to-file", "video:" + markStart + "%(id)s %(title)s", f,
+		"--print-to-file", "after_move:" + markDone + "%(id)s", f,
+	}
 }
 
 // Download implements Downloader: the manual `yt-dlp <url>` run in dir, with
 // machine-readable progress.
 func (y YtDlp) Download(ctx context.Context, url, dir string, on func(DownloadEvent)) error {
-	// stdout and stderr are copied by two goroutines: serialize the callbacks.
+	marks, err := os.CreateTemp("", "lvv-marks-*.txt")
+	if err != nil {
+		return err
+	}
+	marksPath := marks.Name()
+	marks.Close()
+	defer os.Remove(marksPath)
+
+	// stdout, stderr and the marks file are read by three goroutines:
+	// serialize the callbacks.
 	var mu sync.Mutex
 	report := on
 	on = func(ev DownloadEvent) {
@@ -106,10 +129,11 @@ func (y YtDlp) Download(ctx context.Context, url, dir string, on func(DownloadEv
 		defer mu.Unlock()
 		report(ev)
 	}
-	cmd := exec.Command(y.Exe, append(append([]string{}, downloadArgs...), url)...)
+	args := append(append(append([]string{}, downloadArgs...), marksArgs(marksPath)...), url)
+	cmd := exec.Command(y.Exe, args...)
 	cmd.Dir = dir
 	cmd.Stdout = &lineWriter{fn: func(line string) {
-		if ev, ok := parseDownloadLine(line); ok {
+		if ev, ok := parseOutputLine(line); ok {
 			on(ev)
 		}
 	}}
@@ -119,34 +143,118 @@ func (y YtDlp) Download(ctx context.Context, url, dir string, on func(DownloadEv
 			on(DownloadEvent{Kind: EventError, Message: msg})
 		}
 	}}
-	if err := run(ctx, cmd); err != nil {
+	stop := tailFile(marksPath, 250*time.Millisecond, func(line string) {
+		if ev, ok := parseOutputLine(line); ok {
+			on(ev)
+		}
+	})
+	err = run(ctx, cmd)
+	stop() // reads what is left
+	if err != nil {
 		return ytDlpError(err, stderr.String())
 	}
 	return nil
 }
 
-// parseDownloadLine turns a marker line printed by yt-dlp into an event.
-func parseDownloadLine(line string) (DownloadEvent, bool) {
+var (
+	itemLine    = regexp.MustCompile(`^\[download\] Downloading item (\d+) of (\d+)`)
+	formatsLine = regexp.MustCompile(`^\[info\] (\S+): Downloading \d+ format\(s\): (\S+)`)
+	sleepLine   = regexp.MustCompile(`^\[download\] Sleeping ([\d.]+) seconds`)
+)
+
+// parseOutputLine turns a line of yt-dlp's output or of the marks file into
+// an event. The plain lines it reads ("Downloading item", the formats, the
+// pause) are yt-dlp's own messages (yt-dlp 2026.12; see the #41 measurement).
+func parseOutputLine(line string) (DownloadEvent, bool) {
 	line = strings.TrimRight(line, "\r\n")
 	switch {
 	case strings.HasPrefix(line, markStart):
 		id, title, _ := strings.Cut(line[len(markStart):], " ")
 		return DownloadEvent{Kind: EventStart, VideoID: id, Title: title}, id != ""
-	case strings.HasPrefix(line, markProgress):
-		f := strings.Fields(line[len(markProgress):])
-		if len(f) != 3 {
-			return DownloadEvent{}, false
-		}
-		ev := DownloadEvent{Kind: EventProgress, VideoID: f[0]}
-		ev.Downloaded, _ = strconv.ParseInt(f[1], 10, 64) // "NA" stays 0
-		total, _ := strconv.ParseFloat(f[2], 64)          // the estimate is a float
-		ev.Total = int64(total)
-		return ev, true
 	case strings.HasPrefix(line, markDone):
 		id := strings.TrimSpace(line[len(markDone):])
 		return DownloadEvent{Kind: EventDone, VideoID: id}, id != ""
+	case strings.HasPrefix(line, markProgress):
+		f := strings.Fields(line[len(markProgress):])
+		if len(f) != 7 {
+			return DownloadEvent{}, false
+		}
+		ev := DownloadEvent{Kind: EventProgress, VideoID: f[0], FormatID: f[1], VCodec: f[2], ACodec: f[3]}
+		ev.Downloaded, _ = strconv.ParseInt(f[5], 10, 64) // "NA" stays 0
+		total, _ := strconv.ParseFloat(f[6], 64)          // the estimate is a float
+		ev.Total = int64(total)
+		return ev, true
+	case strings.HasPrefix(line, markPostprocess):
+		f := strings.Fields(line[len(markPostprocess):])
+		if len(f) != 3 {
+			return DownloadEvent{}, false
+		}
+		return DownloadEvent{Kind: EventPostprocess, VideoID: f[0], Status: f[1], Step: f[2]}, true
+	}
+	if m := itemLine.FindStringSubmatch(line); m != nil {
+		item, _ := strconv.Atoi(m[1])
+		items, _ := strconv.Atoi(m[2])
+		return DownloadEvent{Kind: EventItem, Item: item, Items: items}, true
+	}
+	if m := formatsLine.FindStringSubmatch(line); m != nil {
+		return DownloadEvent{Kind: EventFormats, VideoID: m[1], Formats: strings.Split(m[2], "+")}, true
+	}
+	if m := sleepLine.FindStringSubmatch(line); m != nil {
+		secs, _ := strconv.ParseFloat(m[1], 64)
+		return DownloadEvent{Kind: EventSleep, Seconds: secs}, true
 	}
 	return DownloadEvent{}, false
+}
+
+// tailFile calls fn for every complete line appended to path, checking every
+// interval. The returned stop reads what is left and ends the watch.
+func tailFile(path string, interval time.Duration, fn func(string)) (stop func()) {
+	var offset int64
+	partial := ""
+	read := func() {
+		f, err := os.Open(path)
+		if err != nil {
+			return
+		}
+		defer f.Close()
+		if _, err := f.Seek(offset, io.SeekStart); err != nil {
+			return
+		}
+		buf, err := io.ReadAll(f)
+		if err != nil || len(buf) == 0 {
+			return
+		}
+		offset += int64(len(buf))
+		text := partial + string(buf)
+		lines := strings.Split(text, "\n")
+		partial = lines[len(lines)-1]
+		for _, l := range lines[:len(lines)-1] {
+			fn(l)
+		}
+	}
+	done := make(chan struct{})
+	finished := make(chan struct{})
+	go func() {
+		defer close(finished)
+		t := time.NewTicker(interval)
+		defer t.Stop()
+		for {
+			select {
+			case <-done:
+				return
+			case <-t.C:
+				read()
+			}
+		}
+	}()
+	return func() {
+		close(done)
+		<-finished
+		read()
+		if partial != "" {
+			fn(partial)
+		}
+	}
 }
 
 // run starts cmd (hidden, in its own job object), kills its whole process
