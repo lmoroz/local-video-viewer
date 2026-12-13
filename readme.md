@@ -195,6 +195,7 @@ The cloud button in the window title bar opens the Downloads page and shows how 
    Automatic download is off for every new subscription: a check only reports, and the Download button starts it.
    With the Auto switch on, the missing videos download after every check.
    Up to N playlists download at once (setting, 1–5); when one finishes, the next waiting one starts.
+   The queue shows what yt-dlp is doing with the current video: preparing it, the pause before the next file with a countdown (the `--sleep-interval` of the config, before each file), downloading the video or the audio file (file i of n, with progress), merging and tagging.
 4. **Folder names**: when yt-dlp would download into a differently named folder (the playlist was renamed on YouTube, or a title ending in `.` that yt-dlp now turns into `#`), the check renames the existing playlist folder to that name first, so the playlist stays in one folder.
    If both folders exist, nothing is renamed or downloaded and the playlist is shown as a conflict.
 5. **Check on start** (setting, on by default): the subscriptions are checked in the background after the app starts; playlists checked less than N hours ago (setting, 6 by default) are skipped.

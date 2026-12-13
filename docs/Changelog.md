@@ -2,6 +2,17 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.6.0] — 2026-12-13 19:52
+
+### Added
+
+- The queue shows the phase of the current video ([#41](https://github.com/lmoroz/local-video-viewer/issues/41)): preparing (item N of M), the pause yt-dlp makes before each file with a countdown (`--sleep-interval` in `yt-dlp.conf`), downloading the video or the audio file (file i of n, bytes, percent), and post-processing (merging video and audio, adding metadata, embedding the thumbnail, moving into place). The bar slides when nothing is being transferred instead of standing at 100 %.
+
+### Changed
+
+- Downloads no longer pass `--print`, which forced yt-dlp into quiet mode and hid its pauses and post-processing; the start and done marks go to a temp file with `--print-to-file`.
+- Version 2.6.0 in `frontend/package.json` and `build/config.yml`.
+
 ## [2.5.1] — 2026-12-13 19:23
 
 ### Fixed
