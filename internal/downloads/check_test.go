@@ -150,12 +150,12 @@ func TestLocalVideos(t *testing.T) {
 	}
 }
 
-func TestIsPlaylistGone(t *testing.T) {
-	if !IsPlaylistGone(errors.New("yt-dlp: [youtube:tab] PLx: YouTube said: The playlist does not exist.")) {
-		t.Error("gone playlist not recognised")
+func TestIsPlaylistInaccessible(t *testing.T) {
+	if !IsPlaylistInaccessible(errors.New("yt-dlp: [youtube:tab] PLx: YouTube said: The playlist does not exist.")) {
+		t.Error("inaccessible playlist not recognised")
 	}
-	if IsPlaylistGone(errors.New("yt-dlp: HTTP Error 429")) || IsPlaylistGone(nil) {
-		t.Error("other errors taken for a gone playlist")
+	if IsPlaylistInaccessible(errors.New("yt-dlp: HTTP Error 429")) || IsPlaylistInaccessible(nil) {
+		t.Error("other errors taken for an inaccessible playlist")
 	}
 }
 
