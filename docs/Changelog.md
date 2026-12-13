@@ -2,6 +2,16 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.5.1] — 2026-12-13 19:23
+
+### Fixed
+
+- A playlist for which YouTube says "The playlist does not exist" was shown as "Gone from YouTube" ([#39](https://github.com/lmoroz/local-video-viewer/issues/39)). YouTube answers the same for a private playlist when the cookies belong to another account (6 of 12 such playlists of the user opened once made unlisted), so the status now reads "Not accessible" with the hint "deleted, or private to an account other than the one in the cookies". The filter "With videos gone from YouTube" is now "With local-only videos".
+
+### Changed
+
+- Version 2.5.1 in `frontend/package.json` and `build/config.yml`.
+
 ## [2.5.0] — 2026-12-13 18:52
 
 ### Added
