@@ -2,6 +2,24 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.3.0] — 2026-12-13 17:49
+
+### Added
+
+- Download queue for yt-dlp playlists ([#24](https://github.com/lmoroz/local-video-viewer/issues/24)): the app finds videos of the library's playlists that are not downloaded yet and downloads them with yt-dlp into the same folders.
+- Subscriptions ([#25](https://github.com/lmoroz/local-video-viewer/issues/25)): a YouTube playlist URL plus the folder yt-dlp runs in, added by URL or imported from the library (`000 - *.info.json`), stored in `downloads.v1.json` in the app data folder.
+- The check lists a playlist with `yt-dlp --flat-playlist` and compares it with `archive.txt`; private, deleted and upcoming videos are counted apart, playlists gone from YouTube are shown as such.
+- Queue ([#26](https://github.com/lmoroz/local-video-viewer/issues/26)): up to N playlists (1–5) download at once, the next one starts when one finishes; yt-dlp runs with the user's own `yt-dlp.conf`, without a console window. Closing the app, or cancelling a download, kills yt-dlp with all its child processes (job objects).
+- Downloads page and a queue counter in the title bar ([#27](https://github.com/lmoroz/local-video-viewer/issues/27)): queue with progress, subscriptions with status and actions, adding and importing playlists, settings.
+- Per-subscription Auto switch, off by default ([#33](https://github.com/lmoroz/local-video-viewer/issues/33)): a check only reports until it is turned on; the Download button works either way.
+- Check on start ([#28](https://github.com/lmoroz/local-video-viewer/issues/28)), on by default: subscriptions are checked one after another in the background, those checked less than N hours ago are skipped (both are settings). A missing yt-dlp is shown as a banner and stops the check before it changes anything.
+
+### Changed
+
+- When yt-dlp would download into a differently named folder (a renamed playlist, or a title ending in `.`, which yt-dlp 2026.12 turns into `#` while Windows dropped the dot from older folders), the check renames the existing playlist folder first, so a playlist never ends up in two folders.
+- `DialogService.PickFolder` takes a dialog title.
+- Version 2.3.0 in `frontend/package.json` and `build/config.yml`.
+
 ## [2.2.1] — 2026-12-12 19:13
 
 ### Fixed
