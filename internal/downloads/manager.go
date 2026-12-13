@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"log/slog"
+	"os"
 	"path/filepath"
 	"slices"
 	"sync"
@@ -16,6 +18,10 @@ type State struct {
 	Queue QueueState `json:"queue"`
 	// Checking lists the playlists being checked right now.
 	Checking []string `json:"checking"`
+	Settings Settings `json:"settings"`
+	// SubscriptionsRev changes whenever the subscriptions change: the UI
+	// reloads them then instead of receiving them with every progress update.
+	SubscriptionsRev int `json:"subscriptionsRev"`
 }
 
 // Manager ties the store, the check and the queue together: a check records
@@ -90,13 +96,71 @@ func (m *Manager) State() State {
 	}
 	m.mu.Unlock()
 	slices.Sort(checking)
-	return State{Queue: m.queue.State(), Checking: checking}
+	return State{
+		Queue:            m.queue.State(),
+		Checking:         checking,
+		Settings:         m.store.Settings(),
+		SubscriptionsRev: m.store.Revision(),
+	}
+}
+
+// Subscriptions returns the subscriptions in the order they were added.
+func (m *Manager) Subscriptions() []Subscription { return m.store.Subscriptions() }
+
+// Add subscribes to a playlist; yt-dlp will run in parentDir.
+func (m *Manager) Add(rawURL, parentDir string) (Subscription, error) {
+	defer m.onChange()
+	return m.store.Add(rawURL, parentDir)
+}
+
+// Remove unsubscribes from a playlist and drops it from the queue (a running
+// download is stopped). Downloaded files are not touched.
+func (m *Manager) Remove(id string) error {
+	defer m.onChange()
+	m.queue.Cancel(id)
+	return m.store.Remove(id)
+}
+
+// SetManual switches automatic downloading of a playlist off (true) or on.
+// Switching it off leaves a queued or running download alone.
+func (m *Manager) SetManual(id string, manual bool) error {
+	defer m.onChange()
+	return m.store.SetManual(id, manual)
+}
+
+// Import subscribes to every YouTube playlist folder under root.
+func (m *Manager) Import(ctx context.Context, root string) (ImportResult, error) {
+	defer m.onChange()
+	return m.store.ImportLibrary(ctx, root)
+}
+
+// SetSettings stores the settings and applies the concurrency at once.
+func (m *Manager) SetSettings(s Settings) error {
+	defer m.onChange()
+	if err := m.store.SetSettings(s); err != nil {
+		return err
+	}
+	m.queue.SetLimit(s.Concurrency)
+	return nil
 }
 
 // CheckPlaylist checks one subscription, records the outcome and queues the
-// playlist when videos are missing. A playlist whose download would start a
-// second folder (FolderMismatch) is recorded but not queued.
+// playlist when videos are missing, unless it is a manual one.
+//
+// When the download would start a second folder (FolderMismatch: the title
+// changed on YouTube or yt-dlp sanitizes it differently now), the existing
+// playlist folder is renamed to the one yt-dlp will use. When that is not
+// possible (the target exists, a file is in use), the playlist is not queued.
 func (m *Manager) CheckPlaylist(ctx context.Context, id string) (CheckResult, error) {
+	return m.checkAndQueue(ctx, id, false)
+}
+
+// Download checks one subscription and queues it even when it is manual.
+func (m *Manager) Download(ctx context.Context, id string) (CheckResult, error) {
+	return m.checkAndQueue(ctx, id, true)
+}
+
+func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (CheckResult, error) {
 	sub, ok := m.store.Subscription(id)
 	if !ok {
 		return CheckResult{}, fmt.Errorf("%w: %s", ErrNotFound, id)
@@ -110,10 +174,21 @@ func (m *Manager) CheckPlaylist(ctx context.Context, id string) (CheckResult, er
 	if errors.Is(err, context.Canceled) {
 		return CheckResult{}, err // nothing learned; keep the previous outcome
 	}
+	var renamedFrom, renameErr string
+	if err == nil && res.FolderMismatch {
+		if from, rerr := renameToTarget(&res); rerr != nil {
+			renameErr = rerr.Error()
+			m.log.Warn("downloads: cannot rename the playlist folder", "playlist", id, "err", rerr)
+		} else {
+			renamedFrom = from
+			m.log.Info("downloads: renamed the playlist folder", "playlist", id, "from", from, "to", res.ExistingDir)
+		}
+	}
 	now := time.Now()
 	sum := CheckSummary{At: now, Error: errString(err)}
 	if err == nil {
 		sum = res.Summary(now)
+		sum.RenamedFrom, sum.RenameError = renamedFrom, renameErr
 	}
 	if recErr := m.store.RecordCheck(id, sum); recErr != nil {
 		m.log.Error("downloads: cannot record check", "playlist", id, "err", recErr)
@@ -122,15 +197,27 @@ func (m *Manager) CheckPlaylist(ctx context.Context, id string) (CheckResult, er
 		m.log.Warn("downloads: check failed", "playlist", id, "err", err)
 		return CheckResult{}, err
 	}
-	if res.FolderMismatch {
-		m.log.Warn("downloads: not queued, yt-dlp would start a second folder",
-			"playlist", id, "existing", res.ExistingDir, "target", res.TargetDir)
-		m.onChange()
-		return res, nil
+	if !res.FolderMismatch && (force || !sub.Manual) {
+		m.queue.Enqueue(sub, res)
 	}
-	m.queue.Enqueue(sub, res)
 	m.onChange()
 	return res, nil
+}
+
+// renameToTarget renames the existing playlist folder to the folder yt-dlp
+// will download into and updates res. It never merges folders.
+func renameToTarget(res *CheckResult) (from string, err error) {
+	if _, err := os.Lstat(res.TargetDir); err == nil {
+		return "", fmt.Errorf("%s already exists next to %s", filepath.Base(res.TargetDir), filepath.Base(res.ExistingDir))
+	} else if !errors.Is(err, fs.ErrNotExist) {
+		return "", err
+	}
+	if err := os.Rename(res.ExistingDir, res.TargetDir); err != nil {
+		return "", err
+	}
+	from = res.ExistingDir
+	res.ExistingDir, res.FolderMismatch = res.TargetDir, false
+	return from, nil
 }
 
 // CheckAll checks the subscriptions one after another (yt-dlp requests from
@@ -166,17 +253,6 @@ func recentlyComplete(c *CheckSummary, d time.Duration) bool {
 
 // Cancel removes a playlist from the queue or stops its download.
 func (m *Manager) Cancel(id string) bool { return m.queue.Cancel(id) }
-
-// SetConcurrency stores and applies how many playlists download at once.
-func (m *Manager) SetConcurrency(n int) error {
-	s := m.store.Settings()
-	s.Concurrency = n
-	if err := m.store.SetSettings(s); err != nil {
-		return err
-	}
-	m.queue.SetLimit(n)
-	return nil
-}
 
 // Close stops running checks and downloads, killing every yt-dlp process the
 // manager started, and waits (bounded) for them to exit.

@@ -88,22 +88,136 @@ func TestManagerCheckQueuesAndRecords(t *testing.T) {
 	}
 }
 
-func TestManagerDoesNotQueueFolderMismatch(t *testing.T) {
+func TestManagerRenamesFolderOnMismatch(t *testing.T) {
 	dl := newFakeDownloader()
 	r := &fakeRunner{out: flatJSON, names: []string{`Lessons#\001 - c [c].NA`}}
 	m, s, sub := newTestManager(t, r, dl)
-	tree(t, sub.ParentDir, map[string]string{"Lessons/000 - Lessons. [PL1].info.json": playlistInfo("PL1", "New title")})
+	tree(t, sub.ParentDir, map[string]string{
+		"Lessons/000 - Lessons. [PL1].info.json": playlistInfo("PL1", "New title"),
+		"Lessons/001 - a [a].mkv":                "video",
+	})
+	res, err := m.CheckPlaylist(context.Background(), "PL1")
+	if err != nil || res.FolderMismatch || res.ExistingDir != filepath.Join(sub.ParentDir, "Lessons#") {
+		t.Fatalf("check = %+v, %v", res, err)
+	}
+	if _, err := os.Stat(filepath.Join(sub.ParentDir, "Lessons#", "001 - a [a].mkv")); err != nil {
+		t.Errorf("video not in the renamed folder: %v", err)
+	}
+	if _, err := os.Stat(filepath.Join(sub.ParentDir, "Lessons")); !os.IsNotExist(err) {
+		t.Errorf("old folder still there: %v", err)
+	}
+	got, _ := s.Subscription("PL1")
+	if lc := got.LastCheck; lc.FolderMismatch || lc.RenamedFrom != filepath.Join(sub.ParentDir, "Lessons") || lc.RenameError != "" {
+		t.Errorf("recorded = %+v", lc)
+	}
+	eventually(t, "queued after the rename", func() bool { return dl.isRunning(sub.URL) })
+}
+
+func TestManagerDoesNotQueueWhenRenameFails(t *testing.T) {
+	dl := newFakeDownloader()
+	r := &fakeRunner{out: flatJSON, names: []string{`Lessons#\001 - c [c].NA`}}
+	m, s, sub := newTestManager(t, r, dl)
+	tree(t, sub.ParentDir, map[string]string{
+		"Lessons/000 - Lessons. [PL1].info.json": playlistInfo("PL1", "New title"),
+		"Lessons#/000 - Lessons. [PL1].jpg":      "", // left by an earlier run of yt-dlp
+	})
 	res, err := m.CheckPlaylist(context.Background(), "PL1")
 	if err != nil || !res.FolderMismatch {
 		t.Fatalf("check = %+v, %v", res, err)
 	}
 	got, _ := s.Subscription("PL1")
-	if lc := got.LastCheck; !lc.FolderMismatch || lc.TargetDir != filepath.Join(sub.ParentDir, "Lessons#") || lc.ExistingDir != filepath.Join(sub.ParentDir, "Lessons") {
+	if lc := got.LastCheck; !lc.FolderMismatch || lc.RenameError == "" || lc.RenamedFrom != "" ||
+		lc.TargetDir != filepath.Join(sub.ParentDir, "Lessons#") || lc.ExistingDir != filepath.Join(sub.ParentDir, "Lessons") {
 		t.Errorf("recorded = %+v", lc)
 	}
 	time.Sleep(50 * time.Millisecond)
 	if len(dl.started) != 0 || m.State().Queue.QueuedVideos != 0 {
 		t.Error("a playlist that would get a second folder was queued")
+	}
+}
+
+func TestManagerManualPlaylists(t *testing.T) {
+	dl := newFakeDownloader()
+	m, s, sub := newTestManager(t, &fakeRunner{out: flatJSON}, dl)
+	rev := m.State().SubscriptionsRev
+	if err := m.SetManual("PL1", true); err != nil {
+		t.Fatal(err)
+	}
+	if m.State().SubscriptionsRev == rev {
+		t.Error("revision unchanged after SetManual")
+	}
+	if got, _ := s.Subscription("PL1"); !got.Manual {
+		t.Error("manual flag not stored")
+	}
+	if _, err := m.CheckPlaylist(context.Background(), "PL1"); err != nil {
+		t.Fatal(err)
+	}
+	time.Sleep(50 * time.Millisecond)
+	if len(dl.started) != 0 {
+		t.Error("a check queued a manual playlist")
+	}
+	if got, _ := s.Subscription("PL1"); got.LastCheck == nil || got.LastCheck.Missing != 2 || got.Title != "New title" {
+		t.Errorf("manual check not recorded: %+v", got)
+	}
+	if _, err := m.Download(context.Background(), "PL1"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "manual download", func() bool { return dl.isRunning(sub.URL) })
+	if err := m.SetManual("nope", true); !errors.Is(err, ErrNotFound) {
+		t.Errorf("SetManual unknown: %v", err)
+	}
+}
+
+func TestManagerRemoveStopsDownload(t *testing.T) {
+	dl := newFakeDownloader()
+	m, s, sub := newTestManager(t, &fakeRunner{out: flatJSON}, dl)
+	if _, err := m.CheckPlaylist(context.Background(), "PL1"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "running", func() bool { return dl.isRunning(sub.URL) })
+	if err := m.Remove("PL1"); err != nil {
+		t.Fatal(err)
+	}
+	eventually(t, "stopped", func() bool { return !dl.isRunning(sub.URL) })
+	if _, ok := s.Subscription("PL1"); ok {
+		t.Error("subscription not removed")
+	}
+	if err := m.Remove("PL1"); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second Remove: %v", err)
+	}
+}
+
+func TestManagerSettingsAndState(t *testing.T) {
+	m, s, sub := newTestManager(t, &fakeRunner{}, newFakeDownloader())
+	want := s.Settings()
+	want.Concurrency, want.CheckOnStart, want.CheckIntervalHours = 4, false, 12
+	if err := m.SetSettings(want); err != nil {
+		t.Fatal(err)
+	}
+	st := m.State()
+	if st.Settings != want || st.Queue.Concurrency != 4 {
+		t.Errorf("state = %+v", st)
+	}
+	bad := want
+	bad.Concurrency = 0
+	if err := m.SetSettings(bad); !errors.Is(err, ErrInvalidSettings) || m.State().Queue.Concurrency != 4 {
+		t.Errorf("invalid settings: %v", err)
+	}
+
+	tree(t, sub.ParentDir, map[string]string{"Other/000 - Other [PL2].info.json": playlistInfo("PL2", "Other title")})
+	rev := m.State().SubscriptionsRev
+	res, err := m.Import(context.Background(), sub.ParentDir)
+	if err != nil || len(res.Added) != 1 || res.Added[0].Title != "Other title" {
+		t.Fatalf("import = %+v, %v", res, err)
+	}
+	if m.State().SubscriptionsRev == rev || len(m.Subscriptions()) != 2 {
+		t.Error("import not visible in the state")
+	}
+	if _, err := m.Add("https://www.youtube.com/playlist?list=PL3", sub.ParentDir); err != nil {
+		t.Fatal(err)
+	}
+	if n := len(m.Subscriptions()); n != 3 {
+		t.Errorf("%d subscriptions after Add", n)
 	}
 }
 
@@ -176,18 +290,5 @@ func TestManagerCloseStopsChecks(t *testing.T) {
 	}
 	if got, _ := s.Subscription("PL1"); got.LastCheck != nil {
 		t.Errorf("a cancelled check was recorded: %+v", got.LastCheck)
-	}
-}
-
-func TestManagerSetConcurrency(t *testing.T) {
-	m, s, _ := newTestManager(t, &fakeRunner{}, newFakeDownloader())
-	if err := m.SetConcurrency(9); !errors.Is(err, ErrInvalidSettings) {
-		t.Errorf("SetConcurrency(9) = %v", err)
-	}
-	if err := m.SetConcurrency(3); err != nil {
-		t.Fatal(err)
-	}
-	if s.Settings().Concurrency != 3 || m.State().Queue.Concurrency != 3 {
-		t.Errorf("settings %d, queue %d", s.Settings().Concurrency, m.State().Queue.Concurrency)
 	}
 }

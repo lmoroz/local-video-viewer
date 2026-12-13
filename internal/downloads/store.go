@@ -90,6 +90,10 @@ type CheckSummary struct {
 	FolderMismatch bool   `json:"folderMismatch,omitempty"`
 	ExistingDir    string `json:"existingDir,omitempty"`
 	TargetDir      string `json:"targetDir,omitempty"`
+	// RenamedFrom is the old playlist folder the check renamed to TargetDir
+	// to avoid a second folder; RenameError says why it could not.
+	RenamedFrom string `json:"renamedFrom,omitempty"`
+	RenameError string `json:"renameError,omitempty"`
 	// Error is set when the check failed; the counts are zero then.
 	Error string `json:"error,omitempty"`
 }
@@ -98,11 +102,17 @@ type CheckSummary struct {
 // ParentDir as the working directory, so the playlist folder, the file names
 // and archive.txt come from the user's yt-dlp config exactly as in a manual run.
 type Subscription struct {
-	PlaylistID string        `json:"playlistId"`
-	URL        string        `json:"url"`
-	ParentDir  string        `json:"parentDir"`
-	AddedAt    time.Time     `json:"addedAt"`
-	LastCheck  *CheckSummary `json:"lastCheck,omitempty"`
+	PlaylistID string `json:"playlistId"`
+	URL        string `json:"url"`
+	ParentDir  string `json:"parentDir"`
+	// Title is the playlist title from the library (on import) or from the
+	// last successful check.
+	Title string `json:"title,omitempty"`
+	// Manual: checks record what is missing but never queue the playlist; it
+	// downloads only on request (for large backlogs kept partial on purpose).
+	Manual    bool          `json:"manual,omitempty"`
+	AddedAt   time.Time     `json:"addedAt"`
+	LastCheck *CheckSummary `json:"lastCheck,omitempty"`
 }
 
 type storeFile struct {
@@ -121,6 +131,7 @@ type Store struct {
 	mu       sync.Mutex
 	settings Settings
 	subs     []Subscription // in the order they were added
+	rev      int            // bumped on every committed change
 }
 
 // OpenStore loads the store from file. A missing file starts with the default
@@ -210,6 +221,27 @@ func (s *Store) Subscriptions() []Subscription {
 	return out
 }
 
+// Revision changes whenever the stored state changes, so a client can tell
+// when to reload the subscriptions.
+func (s *Store) Revision() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.rev
+}
+
+// SetManual switches automatic downloading of a playlist off (true) or on.
+func (s *Store) SetManual(id string, manual bool) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	i := s.index(id)
+	if i < 0 {
+		return fmt.Errorf("%w: %s", ErrNotFound, id)
+	}
+	subs := slices.Clone(s.subs)
+	subs[i].Manual = manual
+	return s.commit(s.settings, subs)
+}
+
 // Subscription returns the subscription for a playlist ID.
 func (s *Store) Subscription(id string) (Subscription, bool) {
 	s.mu.Lock()
@@ -265,6 +297,9 @@ func (s *Store) RecordCheck(id string, sum CheckSummary) error {
 	subs := slices.Clone(s.subs)
 	sum.At = sum.At.UTC()
 	subs[i].LastCheck = &sum
+	if sum.Title != "" {
+		subs[i].Title = sum.Title
+	}
 	return s.commit(s.settings, subs)
 }
 
@@ -280,7 +315,7 @@ func (s *Store) addFound(found []FoundPlaylist) (added []Subscription, known []S
 			known = append(known, subs[i].clone())
 			continue
 		}
-		sub := Subscription{PlaylistID: p.ID, URL: PlaylistURL(p.ID), ParentDir: filepath.Dir(p.Dir), AddedAt: now}
+		sub := Subscription{PlaylistID: p.ID, URL: PlaylistURL(p.ID), ParentDir: filepath.Dir(p.Dir), Title: p.Title, AddedAt: now}
 		subs = append(subs, sub)
 		added = append(added, sub)
 	}
@@ -311,6 +346,7 @@ func (s *Store) commit(settings Settings, subs []Subscription) error {
 		return fmt.Errorf("download store: %w", err)
 	}
 	s.settings, s.subs = settings, subs
+	s.rev++
 	return nil
 }
 
