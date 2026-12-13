@@ -68,6 +68,12 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 - **Smart Scroll Restoration**: Remembers scroll position on the Home page when navigating away and restores it upon return.
 - **Portable mode**: with `portable.txt` next to the exe, settings, progress and the metadata cache live in `data\` beside it; an unwritable folder falls back to `%APPDATA%` with a warning.
 - **Desktop window**: frameless with an acrylic backdrop and a custom title bar; middle click on an in-app link opens it in a new window; external links open in the system browser.
+- **Downloads** (`#/downloads`, the cloud button in the title bar shows how many videos are queued):
+  - Subscriptions: a YouTube playlist URL + the folder yt-dlp runs in; added by hand or imported from the current library (`000 - *.info.json`).
+  - A check lists the playlist on YouTube and compares it with `archive.txt`; playlists with missing videos are downloaded by yt-dlp with the user's `yt-dlp.conf`, up to N playlists at once (setting, 1–5).
+  - Per subscription: status (up to date, N missing, gone from YouTube, folder conflict, folder renamed), "Auto" switch (off: checks only report, the Download button starts it), check now, download now, unsubscribe (files stay).
+  - When yt-dlp would download into a differently named folder (title renamed on YouTube, or a trailing `.` that yt-dlp now turns into `#`), the check renames the existing playlist folder to that name first; if both folders exist, the playlist is shown as a conflict and not downloaded.
+  - Settings: yt-dlp path (default: from `PATH`), concurrency, check on start, skip playlists checked less than N hours ago.
 - **Playlist Cache Management**:
   - "Clear Cache" button on playlist pages (floating button, bottom-right).
   - Clears cached metadata for a specific playlist and all its videos.
@@ -101,12 +107,13 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 │   ├── public/               # Static resources
 │   ├── src/
 │   │   ├── app/              # App.vue, main.js, router, global styles
-│   │   ├── entities/         # settings (useSettings), video (VideoInfo)
-│   │   ├── features/         # filesystem (PathInput), search (SearchInput)
-│   │   ├── pages/            # home, playlist, search, video
+│   │   ├── entities/         # settings (useSettings), video (VideoInfo), downloads (useDownloads)
+│   │   ├── features/         # filesystem (PathInput), search (SearchInput), downloads (add, settings)
+│   │   ├── pages/            # home, playlist, search, video, downloads
 │   │   ├── shared/           # api client, lib (utils, animations, link handlers), ui
 │   │   └── widgets/          # video-player, playlist-sidebar, chapters-sidebar, sticky-header,
-│   │                         # home-button, list-card, video-list, window-title-bar, just-button
+│   │                         # home-button, list-card, video-list, window-title-bar, just-button,
+│   │                         # downloads-indicator, download-queue, subscription-list
 │   ├── index.html
 │   ├── vite.config.js        # Vite, CSP, Wails plugin, @bindings alias
 │   └── package.json
@@ -138,11 +145,11 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 - **`internal/downloads`**: keeps yt-dlp playlists up to date (epic #24).
   - `Store`: subscriptions (playlist URL + the parent folder yt-dlp runs in) and download settings in `downloads.v1.json` in `DataDir`, written atomically on every change; an unreadable file is moved aside as `.corrupt-<time>`.
   - Import: walks a library folder for `000 - *.info.json` of YouTube playlists.
-  - `Check`: `yt-dlp --flat-playlist --dump-single-json --no-download-archive` in the parent folder, diffed with its `archive.txt`; private/deleted entries and upcoming premieres are counted apart. `--print-to-file "%(filename)s"` gives the folder yt-dlp will use, so a download that would start a second folder for an existing playlist (`FolderMismatch`) is flagged and not queued.
+  - `Check`: `yt-dlp --flat-playlist --dump-single-json --no-download-archive` in the parent folder, diffed with its `archive.txt`; private/deleted entries and upcoming premieres are counted apart. `--print-to-file "%(filename)s"` gives the folder yt-dlp will use; when it differs from the existing playlist folder (`FolderMismatch`), the manager renames the existing folder to it (never merging: if both exist, the playlist is not queued).
   - `Queue`: up to N playlists (1–5) download at once; when one finishes, the next queued one starts; changing N applies at once. A download is the manual `yt-dlp <url>` in the parent folder, so the user's `yt-dlp.conf` decides names and the archive; the app only adds output flags (`--print` markers, progress template, `--encoding utf-8`).
-  - `Manager`: check → record the outcome → queue; after a download the missing count is recounted from `archive.txt`; `Close` kills every yt-dlp process tree.
+  - `Manager`: check → record the outcome → queue (unless the subscription is `Manual`; `Download` queues it anyway); after a download the missing count is recounted from `archive.txt`; subscription and settings changes bump a revision carried in the state; `Close` kills every yt-dlp process tree.
   - Every yt-dlp process runs hidden in its own job object (`KILL_ON_JOB_CLOSE`), started suspended and resumed only after the assignment; cancel and shutdown terminate the job.
-- **`internal/desktop`**: `WindowOptions` (frameless, translucent, acrylic, 1280×800) and three bound services: `WindowService.OpenWindow(route)`, which accepts in-app paths only, `DialogService.PickFolder(startDir)`, the native folder dialog over the calling window (returns `""` when nothing was chosen), and `DownloadService` (state, check one/all, cancel, concurrency). The download state reaches the frontend as the `downloads:state` event, at most every 250 ms.
+- **`internal/desktop`**: `WindowOptions` (frameless, translucent, acrylic, 1280×800) and three bound services: `WindowService.OpenWindow(route)`, which accepts in-app paths only, `DialogService.PickFolder(startDir, title)`, the native folder dialog over the calling window (returns `""` when nothing was chosen), and `DownloadService` (state, subscriptions and their CRUD, import, settings, check one/all, download now, cancel). The download state reaches the frontend as the `downloads:state` event, at most every 250 ms; it carries the settings and a subscriptions revision, and the frontend reloads the subscriptions only when that changes.
 - **`main.go`**: resolves the data folders and wires everything; shutdown (yt-dlp processes first, then the media server and the cache flush) runs both in `OnShutdown` and after `app.Run()` returns.
 
 ### Frontend (FSD Architecture)
@@ -156,11 +163,15 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
   - **`HomeButton`**: Navigation button to return to the home page.
   - **`JustButton`**: Generic button component; `label` is the text and the tooltip, the default slot replaces the text (an icon).
   - **`StickyHeader`**: Unified sticky header for pages.
+  - **`DownloadsIndicator`**: Title-bar button with the number of queued videos; pulses while checking or downloading.
+  - **`DownloadQueue`**, **`SubscriptionList`**: The queue (running with progress, waiting, finished) and the subscriptions table of the Downloads page.
 - **`features`**: Specific user scenarios.
   - **`PathInput`**: Choosing the library folder: path field (`Enter` opens the path), path history popup (opens on focus, click or typing, `Escape` hides it), browse button (`DialogService.PickFolder`).
   - **`SearchInput`**: Global search.
+  - **`AddSubscription`**, **`DownloadSettings`**: Adding/importing playlists and the download settings form.
 - **`entities`**: Business logic and data models.
   - **`useSettings`**: `useStorage`-based settings (volume, path history, sorting, progress).
+  - **`useDownloads`**: Download state shared by the indicator and the Downloads page: listens to `downloads:state` once, reloads subscriptions on a new revision.
 - **`shared`**: Reusable infrastructure code.
   - **`api`**: Axios client on relative `/api` URLs.
   - **`lib`**: Formatting utilities, animations, `useMuddleClickHandler` (new window), `useExternalLinks` (system browser), `libraryPath` (one text form of a Windows folder path, case-insensitive de-duplication of path lists).
