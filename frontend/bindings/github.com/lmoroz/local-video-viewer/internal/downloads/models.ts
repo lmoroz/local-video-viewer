@@ -242,6 +242,19 @@ export interface State {
      * reloads them then instead of receiving them with every progress update.
      */
     "subscriptionsRev": number;
+
+    /**
+     * CheckingAll is set while a full check runs (on start or "Check all");
+     * CheckAllDone of CheckAllTotal playlists are done.
+     */
+    "checkingAll": boolean;
+    "checkAllDone": number;
+    "checkAllTotal": number;
+
+    /**
+     * YtDlpError says why yt-dlp cannot run (not found); empty when it can.
+     */
+    "ytDlpError": string;
 }
 
 /**

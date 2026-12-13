@@ -22,6 +22,12 @@ export const queuedJobs = computed(() => downloadState.value?.queue.queued ?? []
 export const finishedJobs = computed(() => downloadState.value?.queue.finished ?? [])
 export const checkingIds = computed(() => new Set(downloadState.value?.checking ?? []))
 export const downloadSettings = computed(() => downloadState.value?.settings ?? null)
+export const checkingAll = computed(() => downloadState.value?.checkingAll ?? false)
+export const checkAllProgress = computed(() => ({
+  done: downloadState.value?.checkAllDone ?? 0,
+  total: downloadState.value?.checkAllTotal ?? 0
+}))
+export const ytDlpError = computed(() => downloadState.value?.ytDlpError ?? '')
 
 let started = false
 let loadedRev = -1
