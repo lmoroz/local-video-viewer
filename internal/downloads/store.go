@@ -94,6 +94,15 @@ type CheckSummary struct {
 	// to avoid a second folder; RenameError says why it could not.
 	RenamedFrom string `json:"renamedFrom,omitempty"`
 	RenameError string `json:"renameError,omitempty"`
+	// Local counts the video files in the playlist folder, LocalOnly those
+	// whose video is unavailable on YouTube or no longer in the playlist (all
+	// of them when the playlist is Gone). nil: not known (checks made before
+	// 2.4.0, or no playlist folder found for a failed check).
+	Local     *int `json:"local,omitempty"`
+	LocalOnly *int `json:"localOnly,omitempty"`
+	// Gone is set when the check failed because the playlist no longer exists
+	// on YouTube.
+	Gone bool `json:"gone,omitempty"`
 	// Error is set when the check failed; the counts are zero then.
 	Error string `json:"error,omitempty"`
 }
@@ -354,9 +363,18 @@ func (s *Store) commit(settings Settings, subs []Subscription) error {
 func (sub Subscription) clone() Subscription {
 	if sub.LastCheck != nil {
 		c := *sub.LastCheck
+		c.Local, c.LocalOnly = clonePtr(c.Local), clonePtr(c.LocalOnly)
 		sub.LastCheck = &c
 	}
 	return sub
+}
+
+func clonePtr(p *int) *int {
+	if p == nil {
+		return nil
+	}
+	n := *p
+	return &n
 }
 
 func checkDir(dir string) (string, error) {

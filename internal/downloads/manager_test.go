@@ -353,3 +353,52 @@ func TestManagerCloseStopsChecks(t *testing.T) {
 		t.Errorf("a cancelled check was recorded: %+v", got.LastCheck)
 	}
 }
+
+func TestManagerCountsGonePlaylist(t *testing.T) {
+	r := &fakeRunner{err: errors.New("yt-dlp: [youtube:tab] PL1: YouTube said: The playlist does not exist.")}
+	m, s, sub := newTestManager(t, r, newFakeDownloader())
+	tree(t, sub.ParentDir, map[string]string{
+		"P/000 - P [PL1].info.json": playlistInfo("PL1", "P"),
+		"P/001 - a [a].mkv":         "",
+		"P/002 - b [b].mp4":         "",
+	})
+	if _, err := m.CheckPlaylist(context.Background(), "PL1"); err == nil {
+		t.Fatal("no error")
+	}
+	got, _ := s.Subscription("PL1")
+	lc := got.LastCheck
+	if lc == nil || !lc.Gone || lc.Local == nil || *lc.Local != 2 || lc.LocalOnly == nil || *lc.LocalOnly != 2 {
+		t.Fatalf("recorded = %+v", lc)
+	}
+
+	r.err = errors.New("yt-dlp: HTTP Error 429: Too Many Requests")
+	if _, err := m.CheckPlaylist(context.Background(), "PL1"); err == nil {
+		t.Fatal("no error")
+	}
+	got, _ = s.Subscription("PL1")
+	if lc := got.LastCheck; lc.Gone || lc.Local == nil || *lc.Local != 2 || lc.LocalOnly != nil {
+		t.Errorf("other failure recorded = %+v (local known, local-only unknown)", lc)
+	}
+}
+
+func TestManagerRecountsLocalAfterDownload(t *testing.T) {
+	dl := newFakeDownloader()
+	m, s, sub := newTestManager(t, &fakeRunner{out: flatJSON}, dl)
+	tree(t, sub.ParentDir, map[string]string{
+		"P/000 - P [PL1].info.json": playlistInfo("PL1", "New title"),
+		"P/001 - a [a].mkv":         "",
+	})
+	if _, err := m.CheckPlaylist(context.Background(), "PL1"); err != nil {
+		t.Fatal(err)
+	}
+	if got, _ := s.Subscription("PL1"); got.LastCheck.Local == nil || *got.LastCheck.Local != 1 {
+		t.Fatalf("local before = %v", got.LastCheck.Local)
+	}
+	eventually(t, "downloading", func() bool { return dl.isRunning(sub.URL) })
+	tree(t, sub.ParentDir, map[string]string{"P/003 - c [c].mkv": ""}) // what the download writes
+	dl.finish(sub.URL, nil)
+	eventually(t, "local recounted", func() bool {
+		got, _ := s.Subscription("PL1")
+		return got.LastCheck.Local != nil && *got.LastCheck.Local == 2
+	})
+}

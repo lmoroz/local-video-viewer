@@ -80,8 +80,82 @@ func TestCheck(t *testing.T) {
 	at := time.Unix(100, 0)
 	want := CheckSummary{At: at, Title: "New title", Total: 7, Missing: 2, Unavailable: 2, Upcoming: 1,
 		TitleChanged: true, ExistingDir: res.ExistingDir}
-	if s := res.Summary(at); s != want {
+	s := res.Summary(at)
+	if s.Local == nil || *s.Local != 0 || s.LocalOnly == nil || *s.LocalOnly != 0 {
+		t.Errorf("local counts = %v, %v; want 0, 0", s.Local, s.LocalOnly)
+	}
+	s.Local, s.LocalOnly = nil, nil
+	if s != want {
 		t.Errorf("summary = %+v, want %+v", s, want)
+	}
+}
+
+func TestCheckLocalCounts(t *testing.T) {
+	sub := checkFixture(t, map[string]string{
+		// a and the private p were downloaded; p and d are unavailable now.
+		ArchiveFileName:                               "youtube a\nyoutube p\n",
+		"P/000 - P [PL1].info.json":                   playlistInfo("PL1", "New title"),
+		"P/001 - Downloaded A [a].mkv":                "",
+		"P/004 - Was public [p].mp4":                  "",
+		"P/009 - Removed from the playlist [zz].webm": "",
+		"P/010 - No id in the name.MP4":               "",
+		"P/001 - Downloaded A [a].info.json":          "{}",
+		"P/sub/011 - nested [y].mkv":                  "",
+	})
+	res, err := Check(context.Background(), &fakeRunner{out: flatJSON}, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Local != 4 || res.LocalOnly != 2 {
+		t.Errorf("local %d, local only %d; want 4 and 2 (p is private now, zz left the playlist)", res.Local, res.LocalOnly)
+	}
+	// Unavailable counts every private/deleted entry, downloaded or not.
+	if got := ids(res.Unavailable); got != "p@4,d@5" {
+		t.Errorf("unavailable = %s", got)
+	}
+	if got := ids(res.Missing); got != "b@2,c@3,e@8" {
+		t.Errorf("missing = %s", got)
+	}
+}
+
+func TestLocalVideos(t *testing.T) {
+	dir := t.TempDir()
+	tree(t, dir, map[string]string{
+		"001 - Title [part 1] [abc_DEF-12].mkv": "",
+		"002 - [HD] Title [x1].MP4":             "",
+		"003 - Plain.webm":                      "",
+		"003 - Plain.webm.part":                 "",
+		"004 - Thumb [x2].webp":                 "",
+		"sub/005 - Nested [x3].mkv":             "",
+	})
+	videos, err := LocalVideos(dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	got := map[string]string{}
+	for _, v := range videos {
+		got[v.Name] = v.ID
+	}
+	want := map[string]string{"001 - Title [part 1] [abc_DEF-12].mkv": "abc_DEF-12", "002 - [HD] Title [x1].MP4": "x1", "003 - Plain.webm": ""}
+	if len(got) != len(want) {
+		t.Fatalf("videos = %v", got)
+	}
+	for name, id := range want {
+		if got[name] != id {
+			t.Errorf("%s: id %q, want %q", name, got[name], id)
+		}
+	}
+	if _, err := LocalVideos(filepath.Join(dir, "missing")); err == nil {
+		t.Error("no error for a missing folder")
+	}
+}
+
+func TestIsPlaylistGone(t *testing.T) {
+	if !IsPlaylistGone(errors.New("yt-dlp: [youtube:tab] PLx: YouTube said: The playlist does not exist.")) {
+		t.Error("gone playlist not recognised")
+	}
+	if IsPlaylistGone(errors.New("yt-dlp: HTTP Error 429")) || IsPlaylistGone(nil) {
+		t.Error("other errors taken for a gone playlist")
 	}
 }
 

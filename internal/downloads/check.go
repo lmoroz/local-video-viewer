@@ -9,6 +9,8 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"regexp"
+	"slices"
 	"strings"
 	"time"
 )
@@ -48,7 +50,8 @@ type CheckResult struct {
 	// Missing are the videos to download: not in archive.txt (never
 	// downloaded, or interrupted: a .part file is resumed by yt-dlp).
 	Missing []Entry `json:"missing"`
-	// Unavailable are private or deleted videos; they are not downloadable.
+	// Unavailable are private or deleted videos, downloaded or not; they
+	// cannot be downloaded.
 	Unavailable []Entry `json:"unavailable"`
 	// Upcoming are scheduled premieres and streams that have not started.
 	Upcoming []Entry `json:"upcoming"`
@@ -66,6 +69,11 @@ type CheckResult struct {
 	// on YouTube this happens when yt-dlp changes how it sanitizes names
 	// (2026.12: a trailing "." became "#").
 	FolderMismatch bool `json:"folderMismatch"`
+	// Local counts the video files in the playlist folder; LocalOnly those of
+	// them whose video is unavailable on YouTube or no longer in the playlist
+	// (files without an [id] in the name are not counted there).
+	Local     int `json:"local"`
+	LocalOnly int `json:"localOnly"`
 }
 
 // Summary is the persisted form of the result.
@@ -82,6 +90,9 @@ func (r CheckResult) Summary(at time.Time) CheckSummary {
 		FolderMismatch: r.FolderMismatch,
 		ExistingDir:    r.ExistingDir,
 		TargetDir:      r.TargetDir,
+
+		Local:     intPtr(r.Local),
+		LocalOnly: intPtr(r.LocalOnly),
 	}
 }
 
@@ -129,21 +140,24 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 		return CheckResult{}, err
 	}
 	res := CheckResult{PlaylistID: sub.PlaylistID, Title: pl.Title, TargetDir: targetDir(sub.ParentDir, listing.Filenames)}
+	available := make(map[string]bool, len(pl.Entries))
 	for i, e := range pl.Entries {
 		if e == nil || e.ID == "" {
 			continue
 		}
 		res.Total++
+		entry := Entry{ID: e.ID, Title: e.Title, Index: i + 1}
+		if unavailableTitles[e.Title] {
+			res.Unavailable = append(res.Unavailable, entry)
+			continue
+		}
+		available[e.ID] = true
 		if archive.Has(e.IEKey, e.ID) {
 			continue
 		}
-		entry := Entry{ID: e.ID, Title: e.Title, Index: i + 1}
-		switch {
-		case unavailableTitles[e.Title]:
-			res.Unavailable = append(res.Unavailable, entry)
-		case e.LiveStatus == "is_upcoming":
+		if e.LiveStatus == "is_upcoming" {
 			res.Upcoming = append(res.Upcoming, entry)
-		default:
+		} else {
 			res.Missing = append(res.Missing, entry)
 		}
 	}
@@ -155,9 +169,61 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 		res.ExistingDir, res.ExistingTitle = existing.Dir, existing.Title
 		res.TitleChanged = existing.Title != "" && pl.Title != "" && existing.Title != pl.Title
 		res.FolderMismatch = res.TargetDir != "" && !samePath(res.TargetDir, existing.Dir)
+		videos, err := LocalVideos(existing.Dir)
+		if err != nil {
+			return CheckResult{}, err
+		}
+		res.Local = len(videos)
+		for _, v := range videos {
+			if v.ID != "" && !available[v.ID] {
+				res.LocalOnly++
+			}
+		}
 	}
 	return res, nil
 }
+
+// LocalVideo is a video file of a playlist folder.
+type LocalVideo struct {
+	Name string
+	ID   string // from the last [id] in the name; "" when there is none
+}
+
+var (
+	videoExts = []string{".mp4", ".mkv", ".webm"} // as in internal/library
+	idInName  = regexp.MustCompile(`\[([A-Za-z0-9_-]+)\]`)
+)
+
+// LocalVideos lists the video files directly in a playlist folder. The video
+// ID is the last [id] of the name: yt-dlp's template ends with " [%(id)s]",
+// and a title may contain brackets of its own.
+func LocalVideos(dir string) ([]LocalVideo, error) {
+	entries, err := os.ReadDir(dir)
+	if err != nil {
+		return nil, fmt.Errorf("read playlist folder: %w", err)
+	}
+	var out []LocalVideo
+	for _, e := range entries {
+		name := e.Name()
+		if e.IsDir() || !slices.Contains(videoExts, strings.ToLower(filepath.Ext(name))) {
+			continue
+		}
+		v := LocalVideo{Name: name}
+		if m := idInName.FindAllStringSubmatch(strings.TrimSuffix(name, filepath.Ext(name)), -1); len(m) > 0 {
+			v.ID = m[len(m)-1][1]
+		}
+		out = append(out, v)
+	}
+	return out, nil
+}
+
+// IsPlaylistGone reports a check error that means the playlist no longer
+// exists on YouTube (deleted, or private to another account).
+func IsPlaylistGone(err error) bool {
+	return err != nil && strings.Contains(err.Error(), "The playlist does not exist")
+}
+
+func intPtr(n int) *int { return &n }
 
 // targetDir is the folder of the first file name yt-dlp reported. All entries
 // of a playlist share it (the output template starts with the playlist title).
