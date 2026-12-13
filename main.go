@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 	"github.com/wailsapp/wails/v3/pkg/events"
@@ -16,6 +17,7 @@ import (
 	"github.com/lmoroz/local-video-viewer/internal/api"
 	"github.com/lmoroz/local-video-viewer/internal/appdata"
 	"github.com/lmoroz/local-video-viewer/internal/desktop"
+	"github.com/lmoroz/local-video-viewer/internal/downloads"
 	"github.com/lmoroz/local-video-viewer/internal/library"
 )
 
@@ -42,10 +44,20 @@ func main() {
 		// but seeking right after load is slow on large files.
 		slog.Warn("loopback media server unavailable", "err", err)
 	}
+	store, err := downloads.OpenStore(filepath.Join(paths.DataDir, downloads.StoreFileName), slog.Default())
+	if err != nil {
+		log.Fatal(err)
+	}
+	emitter := desktop.NewStateEmitter(250*time.Millisecond, desktop.AppEmit)
+	manager := downloads.NewManager(store, slog.Default(), downloads.WithOnChange(emitter.Changed))
+	emitter.Attach(manager.State)
 
 	var shutdownOnce sync.Once
 	shutdown := func() {
 		shutdownOnce.Do(func() {
+			// First: kill every yt-dlp process tree the app started.
+			emitter.Stop()
+			manager.Close()
 			if err := server.Close(); err != nil {
 				slog.Error("media server: close failed", "err", err)
 			}
@@ -61,6 +73,7 @@ func main() {
 		Services: []application.Service{
 			application.NewService(&desktop.WindowService{}),
 			application.NewService(&desktop.DialogService{}),
+			application.NewService(desktop.NewDownloadService(manager)),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),

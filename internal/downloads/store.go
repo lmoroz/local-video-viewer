@@ -84,6 +84,12 @@ type CheckSummary struct {
 	Missing     int       `json:"missing"`
 	Unavailable int       `json:"unavailable"`
 	Upcoming    int       `json:"upcoming"`
+	// TitleChanged and FolderMismatch copy the CheckResult flags; a playlist
+	// with FolderMismatch is not downloaded (it would get a second folder).
+	TitleChanged   bool   `json:"titleChanged,omitempty"`
+	FolderMismatch bool   `json:"folderMismatch,omitempty"`
+	ExistingDir    string `json:"existingDir,omitempty"`
+	TargetDir      string `json:"targetDir,omitempty"`
 	// Error is set when the check failed; the counts are zero then.
 	Error string `json:"error,omitempty"`
 }

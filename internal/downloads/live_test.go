@@ -63,6 +63,9 @@ func TestLiveLibrary(t *testing.T) {
 		t.Logf("check %s in %v: %q total %d, missing %d %s, unavailable %d, upcoming %d, folder %q, title changed %v",
 			sub.PlaylistID, time.Since(start).Round(time.Millisecond), res.Title, res.Total, len(res.Missing), ids(res.Missing),
 			len(res.Unavailable), len(res.Upcoming), filepath.Base(res.ExistingDir), res.TitleChanged)
+		if res.FolderMismatch {
+			t.Logf("  FOLDER MISMATCH: existing %q, yt-dlp would use %q", res.ExistingDir, res.TargetDir)
+		}
 	}
 }
 

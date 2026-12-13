@@ -86,10 +86,11 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 ├── Taskfile.yml              # wails3 build / dev / package tasks
 ├── internal/
 │   ├── appdata/              # Data folders: user profile, or next to the exe in portable mode
+│   ├── downloads/            # yt-dlp playlist subscriptions, missing-video check, download queue
 │   ├── library/              # *.info.json cache (LRU, persisted) and the library indexer
 │   ├── search/               # Title search, RU/EN stemming
 │   ├── api/                  # REST API on the asset server, loopback media server
-│   └── desktop/              # Window options, WindowService (bound to the frontend)
+│   └── desktop/              # Window options, bound services (window, dialog, downloads)
 ├── build/
 │   ├── config.yml            # Product info and version (source of exe/installer metadata)
 │   ├── appicon.png           # App icon source
@@ -127,15 +128,22 @@ In 2.0.0 it was rewritten on Wails v3 + Go, tracked in the epic [#1](https://git
 
 ### Backend modules
 
-- **`internal/appdata`**: picks the data folders. Without `portable.txt` next to the exe: the cache in `%APPDATA%\LocalVideoViewer\cache`, the WebView2 profile at the Wails default. With it: `data\cache` and `data\webview` next to the exe (`Windows.WebviewUserDataPath`), after proving the folder is writable; otherwise it falls back to the profile and `main.go` shows a warning dialog.
+- **`internal/appdata`**: picks the data folders (`DataDir` holds `cache` and the download store). Without `portable.txt` next to the exe: the cache in `%APPDATA%\LocalVideoViewer\cache`, the WebView2 profile at the Wails default. With it: `data\cache` and `data\webview` next to the exe (`Windows.WebviewUserDataPath`), after proving the folder is writable; otherwise it falls back to the profile and `main.go` shows a warning dialog.
 - **`internal/library`**
   - `MetadataCache`: parsed `*.info.json` by path, valid while file mtime and size match; LRU of 15000 entries; persisted to `metadata-cache.v1.json` in the cache folder chosen by `appdata` with a debounced atomic write; `Close` flushes and waits for an in-flight save.
   - `Indexer`: playlists (folders with a `000 - ` file), playlist videos, a recursive list of all videos (newest first), playlist lookup and per-playlist cache clearing. One playlist ID rule everywhere: the `id` of `000 - *.info.json`, else the first `[ID]` in the first `000 - ` file name. Concurrency is a semaphore taken only around single filesystem/cache operations, so nested scans cannot deadlock.
 - **`internal/search`**: query parsing, scoring (phrase 100, word 50, stem 30, substring 10), ranking (score, upload date, en-US collation). Stemming keeps exact parity with the former Node backend.
 - **`internal/api`**: `/api/playlists`, `/api/playlist/{id}`, `DELETE /api/playlist/{id}/cache`, `/api/videos`, `/api/search`, `/api/file`. Files are served only for absolute paths inside libraries scanned in the current session.
   - Media server: `127.0.0.1`, random port, random per-run path token, `Host` check, GET/HEAD only. If it cannot start, `/api/file` serves files itself in 2 MB ranges.
-- **`internal/desktop`**: `WindowOptions` (frameless, translucent, acrylic, 1280×800) and two bound services: `WindowService.OpenWindow(route)`, which accepts in-app paths only, and `DialogService.PickFolder(startDir)`, the native folder dialog over the calling window (returns `""` when nothing was chosen).
-- **`main.go`**: resolves the data folders and wires everything; shutdown (media server, cache flush) runs both in `OnShutdown` and after `app.Run()` returns.
+- **`internal/downloads`**: keeps yt-dlp playlists up to date (epic #24).
+  - `Store`: subscriptions (playlist URL + the parent folder yt-dlp runs in) and download settings in `downloads.v1.json` in `DataDir`, written atomically on every change; an unreadable file is moved aside as `.corrupt-<time>`.
+  - Import: walks a library folder for `000 - *.info.json` of YouTube playlists.
+  - `Check`: `yt-dlp --flat-playlist --dump-single-json --no-download-archive` in the parent folder, diffed with its `archive.txt`; private/deleted entries and upcoming premieres are counted apart. `--print-to-file "%(filename)s"` gives the folder yt-dlp will use, so a download that would start a second folder for an existing playlist (`FolderMismatch`) is flagged and not queued.
+  - `Queue`: up to N playlists (1–5) download at once; when one finishes, the next queued one starts; changing N applies at once. A download is the manual `yt-dlp <url>` in the parent folder, so the user's `yt-dlp.conf` decides names and the archive; the app only adds output flags (`--print` markers, progress template, `--encoding utf-8`).
+  - `Manager`: check → record the outcome → queue; after a download the missing count is recounted from `archive.txt`; `Close` kills every yt-dlp process tree.
+  - Every yt-dlp process runs hidden in its own job object (`KILL_ON_JOB_CLOSE`), started suspended and resumed only after the assignment; cancel and shutdown terminate the job.
+- **`internal/desktop`**: `WindowOptions` (frameless, translucent, acrylic, 1280×800) and three bound services: `WindowService.OpenWindow(route)`, which accepts in-app paths only, `DialogService.PickFolder(startDir)`, the native folder dialog over the calling window (returns `""` when nothing was chosen), and `DownloadService` (state, check one/all, cancel, concurrency). The download state reaches the frontend as the `downloads:state` event, at most every 250 ms.
+- **`main.go`**: resolves the data folders and wires everything; shutdown (yt-dlp processes first, then the media server and the cache flush) runs both in `OnShutdown` and after `app.Run()` returns.
 
 ### Frontend (FSD Architecture)
 
@@ -173,6 +181,12 @@ Facts about Wails v3.1.0 / WebView2 on Windows that shaped the code; each was fo
 - **`wails3 dev` proxies to tcp4 `127.0.0.1`**, while Vite's default `localhost` may bind `::1` only; `vite.config.js` pins `127.0.0.1:9245`.
 - **`wails3 update build-assets`** recreates `build/darwin|ios|linux` on every run (they are gitignored), and `wails3 generate icons` needs `-macfilename ""` on a Windows-only layout.
 - **The console shows a `404` for `/wails/custom.js`**: an optional hook the Wails runtime always requests; the path is handled by Wails itself.
+- **yt-dlp facts the downloads rely on** (yt-dlp 2026.12.06, measured in #25/#26):
+  - `yt-dlp.exe` is a PyInstaller onefile binary: the bootloader starts a second `yt-dlp.exe` (Python), which starts node and ffmpeg. Killing the first process leaves the rest running, hence job objects.
+  - Piped output is in the ANSI code page (cp1251) unless `--encoding utf-8` is passed; `PYTHONIOENCODING` does not help. `-J` output and `--print-to-file` files are UTF-8 either way.
+  - With `archive.txt` in the working folder, `--flat-playlist -J` drops downloaded videos: 0 of 130 entries without `--no-download-archive`.
+  - `--print` implies `--quiet` and `--simulate`: downloads need an explicit `--no-simulate`.
+  - A playlist title ending in `.` became `…#` in folder names; Windows itself drops a trailing `.`, so older folders have neither. A download would start a second folder, which `FolderMismatch` catches.
 - **Node's `fs.readdir` on Windows returned names sorted by bytes** (not the raw NTFS order); `os.ReadDir` matches it, and the playlist "default" sort relies on it.
 
 ## Utilities
