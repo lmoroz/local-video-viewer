@@ -5,8 +5,10 @@ import (
 	"encoding/json"
 	"errors"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -30,24 +32,133 @@ func TestFlatPlaylistCommand(t *testing.T) {
 		t.Fatal(err)
 	}
 	var got struct {
-		Args             []string `json:"args"`
-		Dir              string   `json:"dir"`
-		PythonIOEncoding string   `json:"pythonioencoding"`
+		Args []string `json:"args"`
+		Dir  string   `json:"dir"`
 	}
-	if err := json.Unmarshal(out, &got); err != nil {
-		t.Fatalf("output %q: %v", out, err)
+	if err := json.Unmarshal(out.JSON, &got); err != nil {
+		t.Fatalf("output %q: %v", out.JSON, err)
 	}
-	want := []string{"--flat-playlist", "--dump-single-json", "--no-download-archive", testURL}
-	if !slices.Equal(got.Args, want) {
-		t.Errorf("args = %q, want %q", got.Args, want)
+	if len(got.Args) != 9 {
+		t.Fatalf("args = %q", got.Args)
+	}
+	want := []string{"--encoding", "utf-8", "--flat-playlist", "--dump-single-json", "--no-download-archive", "--print-to-file", "%(filename)s"}
+	if !slices.Equal(got.Args[:7], want) || got.Args[8] != testURL {
+		t.Errorf("args = %q, want %q + <file> + url", got.Args, want)
+	}
+	if _, err := os.Stat(strings.ReplaceAll(got.Args[7], "%%", "%")); !os.IsNotExist(err) {
+		t.Errorf("file names file %s left behind (%v)", got.Args[7], err)
 	}
 	wantDir, _ := filepath.EvalSymlinks(dir)
 	gotDir, _ := filepath.EvalSymlinks(got.Dir)
 	if !samePath(gotDir, wantDir) {
 		t.Errorf("working dir = %q, want %q", got.Dir, dir)
 	}
-	if got.PythonIOEncoding != "utf-8" {
-		t.Errorf("PYTHONIOENCODING = %q", got.PythonIOEncoding)
+	if !slices.Equal(out.Filenames, []string{"Пл#\\001 - a.NA", "Пл#\\002 - b.NA"}) {
+		t.Errorf("file names = %q", out.Filenames)
+	}
+}
+
+func TestDownload(t *testing.T) {
+	var events []DownloadEvent
+	err := fakeYtDlp(t, "download").Download(context.Background(), testURL, t.TempDir(), func(ev DownloadEvent) {
+		events = append(events, ev)
+	})
+	if err == nil || err.Error() != "yt-dlp: [youtube] v3: Private video" {
+		t.Errorf("err = %v", err)
+	}
+	want := []DownloadEvent{
+		{Kind: EventStart, VideoID: "v1", Title: "Новое видео [часть 1]"},
+		{Kind: EventProgress, VideoID: "v1", Downloaded: 1024, Total: 4096},
+		{Kind: EventProgress, VideoID: "v1"},
+		{Kind: EventDone, VideoID: "v1"},
+		{Kind: EventStart, VideoID: "v2", Title: "Second"},
+	}
+	var stdout []DownloadEvent
+	var stderr []string
+	for _, ev := range events {
+		if ev.Kind == EventError {
+			stderr = append(stderr, ev.Message)
+		} else {
+			stdout = append(stdout, ev)
+		}
+	}
+	if !slices.Equal(stdout, want) {
+		t.Errorf("events = %+v, want %+v", stdout, want)
+	}
+	if !slices.Equal(stderr, []string{"[youtube] v3: Private video"}) {
+		t.Errorf("errors = %q", stderr)
+	}
+}
+
+func TestDownloadArgs(t *testing.T) {
+	// --print implies --simulate: without --no-simulate nothing would be downloaded.
+	if !slices.Contains(downloadArgs, "--no-simulate") || !slices.Contains(downloadArgs, "--encoding") {
+		t.Errorf("downloadArgs = %q", downloadArgs)
+	}
+	for _, a := range downloadArgs {
+		for _, banned := range []string{"-o", "--output", "--paths", "-P", "--download-archive", "--no-download-archive", "--config-location", "--ignore-config"} {
+			if a == banned {
+				t.Errorf("downloadArgs override the user's config with %s", a)
+			}
+		}
+	}
+}
+
+func TestParseDownloadLine(t *testing.T) {
+	for line, want := range map[string]DownloadEvent{
+		"[lvv-start] id title with  spaces": {Kind: EventStart, VideoID: "id", Title: "title with  spaces"},
+		"[lvv-start] id":                    {Kind: EventStart, VideoID: "id"},
+		"[lvv-progress] id 10 NA":           {Kind: EventProgress, VideoID: "id", Downloaded: 10},
+		"[lvv-progress] id 10 1.5e3":        {Kind: EventProgress, VideoID: "id", Downloaded: 10, Total: 1500},
+		"[lvv-done] id\r":                   {Kind: EventDone, VideoID: "id"},
+	} {
+		if got, ok := parseDownloadLine(line); !ok || got != want {
+			t.Errorf("parseDownloadLine(%q) = %+v, %v; want %+v", line, got, ok, want)
+		}
+	}
+	for _, line := range []string{"", "[lvv-start] ", "[lvv-done] ", "[lvv-progress] id 10", "[download] 10%"} {
+		if got, ok := parseDownloadLine(line); ok {
+			t.Errorf("parseDownloadLine(%q) = %+v, want no event", line, got)
+		}
+	}
+}
+
+func TestRunKillsProcessTree(t *testing.T) {
+	y := fakeYtDlp(t, "spawn")
+	ctx, cancel := context.WithCancel(context.Background())
+	pids := make(chan int, 1)
+	errc := make(chan error, 1)
+	cmd := exec.Command(y.Exe)
+	cmd.Stdout = &lineWriter{fn: func(line string) {
+		if pid, err := strconv.Atoi(strings.TrimSpace(line)); err == nil {
+			pids <- pid
+		}
+	}}
+	go func() { errc <- run(ctx, cmd) }()
+	var child int
+	select {
+	case child = <-pids:
+	case <-time.After(20 * time.Second):
+		t.Fatal("child never started")
+	}
+	if !processAlive(t, child) {
+		t.Fatal("child not running before cancel")
+	}
+	cancel()
+	select {
+	case err := <-errc:
+		if !errors.Is(err, context.Canceled) {
+			t.Errorf("run = %v, want context.Canceled", err)
+		}
+	case <-time.After(10 * time.Second):
+		t.Fatal("run did not return after cancel")
+	}
+	deadline := time.Now().Add(5 * time.Second)
+	for processAlive(t, child) {
+		if time.Now().After(deadline) {
+			t.Fatal("the child process survived the cancel")
+		}
+		time.Sleep(50 * time.Millisecond)
 	}
 }
 

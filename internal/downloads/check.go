@@ -19,10 +19,18 @@ const ArchiveFileName = "archive.txt"
 
 // Runner lists a playlist with yt-dlp.
 type Runner interface {
-	// FlatPlaylist returns the output of
+	// FlatPlaylist runs
 	// `yt-dlp --flat-playlist --dump-single-json --no-download-archive <url>`
-	// run in dir.
-	FlatPlaylist(ctx context.Context, url, dir string) ([]byte, error)
+	// in dir.
+	FlatPlaylist(ctx context.Context, url, dir string) (Listing, error)
+}
+
+// Listing is the flat listing of a playlist.
+type Listing struct {
+	JSON []byte // the --dump-single-json output
+	// Filenames are the paths yt-dlp would give the entries, relative to the
+	// folder it runs in (or absolute, if the output template is).
+	Filenames []string
 }
 
 // Entry is a video of a playlist.
@@ -51,6 +59,13 @@ type CheckResult struct {
 	// TitleChanged is set when the playlist was renamed on YouTube: yt-dlp
 	// names the folder after the current title, so it would start a new one.
 	TitleChanged bool `json:"titleChanged"`
+	// TargetDir is the folder yt-dlp will download into ("" if unknown).
+	TargetDir string `json:"targetDir"`
+	// FolderMismatch is set when TargetDir differs from ExistingDir: a
+	// download would start a second folder for the playlist. Besides a rename
+	// on YouTube this happens when yt-dlp changes how it sanitizes names
+	// (2026.12: a trailing "." became "#").
+	FolderMismatch bool `json:"folderMismatch"`
 }
 
 // Summary is the persisted form of the result.
@@ -62,6 +77,11 @@ func (r CheckResult) Summary(at time.Time) CheckSummary {
 		Missing:     len(r.Missing),
 		Unavailable: len(r.Unavailable),
 		Upcoming:    len(r.Upcoming),
+
+		TitleChanged:   r.TitleChanged,
+		FolderMismatch: r.FolderMismatch,
+		ExistingDir:    r.ExistingDir,
+		TargetDir:      r.TargetDir,
 	}
 }
 
@@ -93,12 +113,12 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 	if _, err := checkDir(sub.ParentDir); err != nil {
 		return CheckResult{}, err
 	}
-	raw, err := r.FlatPlaylist(ctx, sub.URL, sub.ParentDir)
+	listing, err := r.FlatPlaylist(ctx, sub.URL, sub.ParentDir)
 	if err != nil {
 		return CheckResult{}, err
 	}
 	var pl flatPlaylist
-	if err := json.Unmarshal(raw, &pl); err != nil {
+	if err := json.Unmarshal(listing.JSON, &pl); err != nil {
 		return CheckResult{}, fmt.Errorf("parse yt-dlp output: %w", err)
 	}
 	if pl.Type != "playlist" {
@@ -108,7 +128,7 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 	if err != nil {
 		return CheckResult{}, err
 	}
-	res := CheckResult{PlaylistID: sub.PlaylistID, Title: pl.Title}
+	res := CheckResult{PlaylistID: sub.PlaylistID, Title: pl.Title, TargetDir: targetDir(sub.ParentDir, listing.Filenames)}
 	for i, e := range pl.Entries {
 		if e == nil || e.ID == "" {
 			continue
@@ -134,8 +154,25 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 	if ok {
 		res.ExistingDir, res.ExistingTitle = existing.Dir, existing.Title
 		res.TitleChanged = existing.Title != "" && pl.Title != "" && existing.Title != pl.Title
+		res.FolderMismatch = res.TargetDir != "" && !samePath(res.TargetDir, existing.Dir)
 	}
 	return res, nil
+}
+
+// targetDir is the folder of the first file name yt-dlp reported. All entries
+// of a playlist share it (the output template starts with the playlist title).
+func targetDir(parent string, filenames []string) string {
+	if len(filenames) == 0 {
+		return ""
+	}
+	name := filepath.FromSlash(strings.TrimSpace(filenames[0]))
+	if !filepath.IsAbs(name) {
+		name = filepath.Join(parent, name)
+	}
+	if dir := filepath.Dir(name); !samePath(dir, parent) {
+		return dir
+	}
+	return "" // the template puts files straight into the parent folder
 }
 
 // Archive is the set of videos recorded in a yt-dlp download archive.

@@ -10,16 +10,17 @@ import (
 
 type fakeRunner struct {
 	out   string
+	names []string
 	err   error
 	calls int
 	url   string
 	dir   string
 }
 
-func (f *fakeRunner) FlatPlaylist(_ context.Context, url, dir string) ([]byte, error) {
+func (f *fakeRunner) FlatPlaylist(_ context.Context, url, dir string) (Listing, error) {
 	f.calls++
 	f.url, f.dir = url, dir
-	return []byte(f.out), f.err
+	return Listing{JSON: []byte(f.out), Filenames: f.names}, f.err
 }
 
 // flatJSON is trimmed real `--flat-playlist -J` output: entries carry ie_key,
@@ -73,9 +74,14 @@ func TestCheck(t *testing.T) {
 	if res.ExistingDir != filepath.Join(sub.ParentDir, "Old title") || res.ExistingTitle != "Old title" || !res.TitleChanged {
 		t.Errorf("existing = %q %q changed=%v", res.ExistingDir, res.ExistingTitle, res.TitleChanged)
 	}
+	if res.TargetDir != "" || res.FolderMismatch {
+		t.Errorf("target = %q mismatch=%v without file names", res.TargetDir, res.FolderMismatch)
+	}
 	at := time.Unix(100, 0)
-	if s := res.Summary(at); s != (CheckSummary{At: at, Title: "New title", Total: 7, Missing: 2, Unavailable: 2, Upcoming: 1}) {
-		t.Errorf("summary = %+v", s)
+	want := CheckSummary{At: at, Title: "New title", Total: 7, Missing: 2, Unavailable: 2, Upcoming: 1,
+		TitleChanged: true, ExistingDir: res.ExistingDir}
+	if s := res.Summary(at); s != want {
+		t.Errorf("summary = %+v, want %+v", s, want)
 	}
 }
 
@@ -98,6 +104,47 @@ func TestCheckSameTitle(t *testing.T) {
 	res, err := Check(context.Background(), &fakeRunner{out: flatJSON}, sub)
 	if err != nil || res.TitleChanged || res.ExistingDir == "" {
 		t.Errorf("result = %+v, %v", res, err)
+	}
+}
+
+func TestCheckTargetFolder(t *testing.T) {
+	// The playlist "Lessons." on disk: Windows drops the trailing "." of a
+	// folder name, while yt-dlp 2026.12 turns it into "#" itself.
+	files := map[string]string{"Lessons/000 - Lessons. [PL1].info.json": playlistInfo("PL1", "New title")}
+	names := []string{`Lessons#\001 - a [a].NA`, `Lessons#\002 - b [b].NA`}
+	cases := map[string]struct {
+		files       map[string]string
+		names       []string
+		target      string
+		mismatch    bool
+		existingDir string
+	}{
+		"renamed by sanitizing": {files, names, "Lessons#", true, "Lessons"},
+		"same folder":           {files, []string{`Lessons\001 - a [a].NA`}, "Lessons", false, "Lessons"},
+		"first download":        {nil, names, "Lessons#", false, ""},
+		"case only":             {files, []string{`LESSONS\001 - a [a].NA`}, "LESSONS", false, "Lessons"},
+		"files in parent":       {files, []string{`001 - a [a].NA`}, "", false, "Lessons"},
+	}
+	for name, c := range cases {
+		sub := checkFixture(t, c.files)
+		res, err := Check(context.Background(), &fakeRunner{out: flatJSON, names: c.names}, sub)
+		if err != nil {
+			t.Fatal(err)
+		}
+		wantTarget := ""
+		if c.target != "" {
+			wantTarget = filepath.Join(sub.ParentDir, c.target)
+		}
+		if res.TargetDir != wantTarget || res.FolderMismatch != c.mismatch {
+			t.Errorf("%s: target %q mismatch %v, want %q %v", name, res.TargetDir, res.FolderMismatch, wantTarget, c.mismatch)
+		}
+		if c.existingDir != "" && res.ExistingDir != filepath.Join(sub.ParentDir, c.existingDir) {
+			t.Errorf("%s: existing %q", name, res.ExistingDir)
+		}
+	}
+	abs := filepath.Join(t.TempDir(), "Elsewhere", "001 - a.NA")
+	if got := targetDir(`C:\parent`, []string{abs}); got != filepath.Dir(abs) {
+		t.Errorf("absolute file name: target %q", got)
 	}
 }
 
