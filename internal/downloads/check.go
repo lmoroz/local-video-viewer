@@ -1,0 +1,179 @@
+package downloads
+
+import (
+	"bufio"
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"time"
+)
+
+// ArchiveFileName is the yt-dlp download archive in the folder yt-dlp runs in
+// (the user's config has --download-archive archive.txt, a relative path).
+const ArchiveFileName = "archive.txt"
+
+// Runner lists a playlist with yt-dlp.
+type Runner interface {
+	// FlatPlaylist returns the output of
+	// `yt-dlp --flat-playlist --dump-single-json --no-download-archive <url>`
+	// run in dir.
+	FlatPlaylist(ctx context.Context, url, dir string) ([]byte, error)
+}
+
+// Entry is a video of a playlist.
+type Entry struct {
+	ID    string `json:"id"`
+	Title string `json:"title"`
+	Index int    `json:"index"` // 1-based position in the playlist
+}
+
+// CheckResult is what a check of one playlist found.
+type CheckResult struct {
+	PlaylistID string `json:"playlistId"`
+	Title      string `json:"title"`
+	Total      int    `json:"total"`
+	// Missing are the videos to download: not in archive.txt (never
+	// downloaded, or interrupted: a .part file is resumed by yt-dlp).
+	Missing []Entry `json:"missing"`
+	// Unavailable are private or deleted videos; they are not downloadable.
+	Unavailable []Entry `json:"unavailable"`
+	// Upcoming are scheduled premieres and streams that have not started.
+	Upcoming []Entry `json:"upcoming"`
+	// ExistingDir is the playlist folder in the parent folder ("" before the
+	// first download) and ExistingTitle the title recorded there.
+	ExistingDir   string `json:"existingDir"`
+	ExistingTitle string `json:"existingTitle"`
+	// TitleChanged is set when the playlist was renamed on YouTube: yt-dlp
+	// names the folder after the current title, so it would start a new one.
+	TitleChanged bool `json:"titleChanged"`
+}
+
+// Summary is the persisted form of the result.
+func (r CheckResult) Summary(at time.Time) CheckSummary {
+	return CheckSummary{
+		At:          at,
+		Title:       r.Title,
+		Total:       r.Total,
+		Missing:     len(r.Missing),
+		Unavailable: len(r.Unavailable),
+		Upcoming:    len(r.Upcoming),
+	}
+}
+
+// Titles YouTube shows in place of videos the viewer cannot access.
+var unavailableTitles = map[string]bool{
+	"[Private video]":     true,
+	"[Deleted video]":     true,
+	"[Unavailable video]": true,
+}
+
+type flatPlaylist struct {
+	Type    string       `json:"_type"`
+	ID      string       `json:"id"`
+	Title   string       `json:"title"`
+	Entries []*flatEntry `json:"entries"`
+}
+
+type flatEntry struct {
+	ID         string `json:"id"`
+	Title      string `json:"title"`
+	IEKey      string `json:"ie_key"`
+	LiveStatus string `json:"live_status"`
+}
+
+// Check lists the playlist of sub on YouTube and compares it with the
+// download archive in sub.ParentDir.
+func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error) {
+	// A missing parent folder fails before any request to YouTube.
+	if _, err := checkDir(sub.ParentDir); err != nil {
+		return CheckResult{}, err
+	}
+	raw, err := r.FlatPlaylist(ctx, sub.URL, sub.ParentDir)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	var pl flatPlaylist
+	if err := json.Unmarshal(raw, &pl); err != nil {
+		return CheckResult{}, fmt.Errorf("parse yt-dlp output: %w", err)
+	}
+	if pl.Type != "playlist" {
+		return CheckResult{}, fmt.Errorf("yt-dlp returned %q instead of a playlist", pl.Type)
+	}
+	archive, err := ReadArchive(filepath.Join(sub.ParentDir, ArchiveFileName))
+	if err != nil {
+		return CheckResult{}, err
+	}
+	res := CheckResult{PlaylistID: sub.PlaylistID, Title: pl.Title}
+	for i, e := range pl.Entries {
+		if e == nil || e.ID == "" {
+			continue
+		}
+		res.Total++
+		if archive.Has(e.IEKey, e.ID) {
+			continue
+		}
+		entry := Entry{ID: e.ID, Title: e.Title, Index: i + 1}
+		switch {
+		case unavailableTitles[e.Title]:
+			res.Unavailable = append(res.Unavailable, entry)
+		case e.LiveStatus == "is_upcoming":
+			res.Upcoming = append(res.Upcoming, entry)
+		default:
+			res.Missing = append(res.Missing, entry)
+		}
+	}
+	existing, ok, err := FindPlaylistDir(sub.ParentDir, sub.PlaylistID)
+	if err != nil {
+		return CheckResult{}, err
+	}
+	if ok {
+		res.ExistingDir, res.ExistingTitle = existing.Dir, existing.Title
+		res.TitleChanged = existing.Title != "" && pl.Title != "" && existing.Title != pl.Title
+	}
+	return res, nil
+}
+
+// Archive is the set of videos recorded in a yt-dlp download archive.
+type Archive map[string]struct{}
+
+// Has reports whether the video is in the archive. ieKey is the extractor key
+// from the flat playlist entry ("Youtube"); yt-dlp records it lower-cased.
+func (a Archive) Has(ieKey, id string) bool {
+	if ieKey == "" {
+		ieKey = "youtube"
+	}
+	_, ok := a[archiveKey(ieKey, id)]
+	return ok
+}
+
+func archiveKey(extractor, id string) string { return strings.ToLower(extractor) + " " + id }
+
+// ReadArchive reads a yt-dlp download archive: one "<extractor> <id>" per
+// line. A missing file is an empty archive.
+func ReadArchive(path string) (Archive, error) {
+	f, err := os.Open(path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return Archive{}, nil
+	}
+	if err != nil {
+		return nil, fmt.Errorf("read download archive: %w", err)
+	}
+	defer f.Close()
+	a := Archive{}
+	sc := bufio.NewScanner(f)
+	for sc.Scan() {
+		fields := strings.Fields(sc.Text())
+		if len(fields) == 2 {
+			a[archiveKey(fields[0], fields[1])] = struct{}{}
+		}
+	}
+	if err := sc.Err(); err != nil {
+		return nil, fmt.Errorf("read download archive %s: %w", path, err)
+	}
+	return a, nil
+}
