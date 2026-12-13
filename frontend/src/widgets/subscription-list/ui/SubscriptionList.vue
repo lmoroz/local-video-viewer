@@ -12,7 +12,7 @@
     all: 'All',
     missing: 'With missing videos',
     problems: 'Needs attention',
-    manual: 'Manual only'
+    auto: 'Auto download on'
   }
 
   const filter = ref('all')
@@ -57,7 +57,7 @@
       }
     }
     if (c.missing > 0) {
-      return { kind: sub.manual ? 'muted' : 'info', icon: 'bi-cloud-download', text: `${c.missing} missing${sub.manual ? ' (manual)' : ''}` }
+      return { kind: sub.auto ? 'info' : 'muted', icon: 'bi-cloud-download', text: `${c.missing} missing` }
     }
     return { kind: 'ok', icon: 'bi-check-circle', text: 'Up to date' }
   }
@@ -83,7 +83,7 @@
         const c = sub.lastCheck
         if (filter.value === 'missing' && !(c && c.missing > 0)) return false
         if (filter.value === 'problems' && !needsAttention(sub)) return false
-        if (filter.value === 'manual' && !sub.manual) return false
+        if (filter.value === 'auto' && !sub.auto) return false
         if (!q) return true
         return [sub.title, sub.playlistId, sub.parentDir].some(v => (v || '').toLowerCase().includes(q))
       })
@@ -95,7 +95,7 @@
     all: subscriptions.value.length,
     missing: subscriptions.value.filter(s => s.lastCheck?.missing > 0).length,
     problems: subscriptions.value.filter(needsAttention).length,
-    manual: subscriptions.value.filter(s => s.manual).length
+    auto: subscriptions.value.filter(s => s.auto).length
   }))
 
   const run = async (what, fn) => {
@@ -109,7 +109,7 @@
 
   const check = sub => run('Check', () => DownloadService.CheckPlaylist(sub.playlistId))
   const download = sub => run('Download', () => DownloadService.Download(sub.playlistId))
-  const setAuto = (sub, auto) => run('Auto download', () => DownloadService.SetManual(sub.playlistId, !auto))
+  const setAuto = (sub, auto) => run('Auto download', () => DownloadService.SetAuto(sub.playlistId, auto))
   const checkAll = () => run('Check all', () => DownloadService.CheckAll())
 
   const remove = sub => {
@@ -253,8 +253,8 @@
             <input
               type="checkbox"
               class="size-4 accent-blue-600 cursor-pointer"
-              :checked="!sub.manual"
-              :title="sub.manual ? 'Manual: download only with the Download button' : 'New videos download after every check'"
+              :checked="sub.auto"
+              :title="sub.auto ? 'New videos download after every check' : 'Off: checks only report; download with the Download button'"
               @change="setAuto(sub, $event.target.checked)" />
           </td>
           <td class="py-2 text-right whitespace-nowrap">

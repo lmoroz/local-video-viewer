@@ -121,11 +121,11 @@ func (m *Manager) Remove(id string) error {
 	return m.store.Remove(id)
 }
 
-// SetManual switches automatic downloading of a playlist off (true) or on.
-// Switching it off leaves a queued or running download alone.
-func (m *Manager) SetManual(id string, manual bool) error {
+// SetAuto switches automatic downloading of a playlist on or off. Switching
+// it off leaves a queued or running download alone.
+func (m *Manager) SetAuto(id string, auto bool) error {
 	defer m.onChange()
-	return m.store.SetManual(id, manual)
+	return m.store.SetAuto(id, auto)
 }
 
 // Import subscribes to every YouTube playlist folder under root.
@@ -145,7 +145,7 @@ func (m *Manager) SetSettings(s Settings) error {
 }
 
 // CheckPlaylist checks one subscription, records the outcome and queues the
-// playlist when videos are missing, unless it is a manual one.
+// playlist when videos are missing, if automatic download is on for it.
 //
 // When the download would start a second folder (FolderMismatch: the title
 // changed on YouTube or yt-dlp sanitizes it differently now), the existing
@@ -155,7 +155,7 @@ func (m *Manager) CheckPlaylist(ctx context.Context, id string) (CheckResult, er
 	return m.checkAndQueue(ctx, id, false)
 }
 
-// Download checks one subscription and queues it even when it is manual.
+// Download checks one subscription and queues it, automatic download or not.
 func (m *Manager) Download(ctx context.Context, id string) (CheckResult, error) {
 	return m.checkAndQueue(ctx, id, true)
 }
@@ -197,7 +197,7 @@ func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (Che
 		m.log.Warn("downloads: check failed", "playlist", id, "err", err)
 		return CheckResult{}, err
 	}
-	if !res.FolderMismatch && (force || !sub.Manual) {
+	if !res.FolderMismatch && (force || sub.Auto) {
 		m.queue.Enqueue(sub, res)
 	}
 	m.onChange()

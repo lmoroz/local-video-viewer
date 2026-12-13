@@ -47,9 +47,9 @@ func (s *DownloadService) AddSubscription(url, parentDir string) (downloads.Subs
 // RemoveSubscription unsubscribes (stopping its download); files stay.
 func (s *DownloadService) RemoveSubscription(playlistID string) error { return s.m.Remove(playlistID) }
 
-// SetManual turns automatic downloading of a playlist off (true) or on.
-func (s *DownloadService) SetManual(playlistID string, manual bool) error {
-	return s.m.SetManual(playlistID, manual)
+// SetAuto turns automatic downloading of a playlist on or off (off by default).
+func (s *DownloadService) SetAuto(playlistID string, auto bool) error {
+	return s.m.SetAuto(playlistID, auto)
 }
 
 // ImportLibrary subscribes to every YouTube playlist folder under root.
@@ -63,12 +63,12 @@ func (s *DownloadService) SetSettings(settings downloads.Settings) error {
 }
 
 // CheckPlaylist checks one subscription on YouTube and queues it when videos
-// are missing (unless it is manual).
+// are missing, if automatic download is on for it.
 func (s *DownloadService) CheckPlaylist(ctx context.Context, playlistID string) (downloads.CheckResult, error) {
 	return s.m.CheckPlaylist(ctx, playlistID)
 }
 
-// Download checks one subscription and queues it, manual or not.
+// Download checks one subscription and queues it, automatic download or not.
 func (s *DownloadService) Download(ctx context.Context, playlistID string) (downloads.CheckResult, error) {
 	return s.m.Download(ctx, playlistID)
 }

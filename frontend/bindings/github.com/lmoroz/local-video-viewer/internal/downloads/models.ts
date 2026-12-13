@@ -261,10 +261,11 @@ export interface Subscription {
     "title"?: string;
 
     /**
-     * Manual: checks record what is missing but never queue the playlist; it
-     * downloads only on request (for large backlogs kept partial on purpose).
+     * Auto: a check queues the playlist when videos are missing. Off by
+     * default: a check only reports, and the playlist downloads on request
+     * (an imported library holds large backlogs kept partial on purpose).
      */
-    "manual"?: boolean;
+    "auto"?: boolean;
     "addedAt": string;
     "lastCheck"?: CheckSummary | null;
 }
