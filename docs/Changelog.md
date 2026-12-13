@@ -2,6 +2,18 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.5.0] — 2026-12-13 18:52
+
+### Added
+
+- Subscriptions to YouTube channel tabs and to playlists of other sites ([#30](https://github.com/lmoroz/local-video-viewer/issues/30)): `https://www.youtube.com/@channel/videos` (also `/shorts`, `/streams`, `/podcasts`, `/channel/UC…/…`) and, for example, a Rutube playlist. A channel URL without a tab subscribes to its videos tab. Importing a library picks up the folders yt-dlp downloaded from such URLs (in the user's library: 4 channel tabs and a Rutube playlist).
+
+### Changed
+
+- A YouTube playlist keeps its playlist ID as the subscription ID; a channel tab or another site is identified by its normalized URL, so stores written by 2.3.0/2.4.0 need no migration.
+- When the flat listing has no playlist title (Rutube), the folder yt-dlp will use is treated as unknown: a check never renames the playlist folder to `NA`. An imported playlist without a title in its metafile takes the folder name.
+- Version 2.5.0 in `frontend/package.json` and `build/config.yml`.
+
 ## [2.4.0] — 2026-12-13 18:34
 
 ### Added

@@ -17,7 +17,7 @@
 - [x] #27 Downloads page, queue counter, settings
 - [x] #33 Automatic download off by default
 - [x] #28 Check on start, live verification, docs, version 2.3.0
-- [ ] #30 Subscribe to channel tabs and non-YouTube playlists
+- [x] #30 Subscribe to channel tabs and non-YouTube playlists
 
 ## Frontend Tasks
 
