@@ -213,6 +213,9 @@ func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (Che
 	if err == nil {
 		sum = res.Summary(now)
 		sum.RenamedFrom, sum.RenameError = renamedFrom, renameErr
+	} else {
+		sum.Gone = IsPlaylistGone(err)
+		sum.Local, sum.LocalOnly = localCounts(sub, sum.Gone)
 	}
 	if recErr := m.store.RecordCheck(id, sum); recErr != nil {
 		m.log.Error("downloads: cannot record check", "playlist", id, "err", recErr)
@@ -226,6 +229,25 @@ func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (Che
 	}
 	m.onChange()
 	return res, nil
+}
+
+// localCounts counts the videos of a playlist whose check failed. For a
+// playlist gone from YouTube every local video is local-only; otherwise that
+// is unknown. Both are nil when no playlist folder is found.
+func localCounts(sub Subscription, gone bool) (local, localOnly *int) {
+	p, ok, err := FindPlaylistDir(sub.ParentDir, sub.PlaylistID)
+	if err != nil || !ok {
+		return nil, nil
+	}
+	videos, err := LocalVideos(p.Dir)
+	if err != nil {
+		return nil, nil
+	}
+	local = intPtr(len(videos))
+	if gone {
+		localOnly = intPtr(len(videos))
+	}
+	return local, localOnly
 }
 
 // renameToTarget renames the existing playlist folder to the folder yt-dlp
@@ -353,6 +375,14 @@ func (m *Manager) finished(sub Subscription, missing []Entry, fin FinishedJob) {
 	}
 	sum := *cur.LastCheck
 	sum.Missing = remaining
+	if sum.Local != nil && sum.ExistingDir == "" && sum.TargetDir != "" {
+		sum.ExistingDir = sum.TargetDir // the first download created the folder
+	}
+	if sum.ExistingDir != "" {
+		if videos, err := LocalVideos(sum.ExistingDir); err == nil {
+			sum.Local = intPtr(len(videos))
+		}
+	}
 	if err := m.store.RecordCheck(sub.PlaylistID, sum); err != nil {
 		m.log.Error("downloads: cannot record check", "playlist", sub.PlaylistID, "err", err)
 	}

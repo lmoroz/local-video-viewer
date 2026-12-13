@@ -2,6 +2,20 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.4.0] — 2026-12-13 18:34
+
+### Added
+
+- Per-playlist counts on the Downloads page ([#36](https://github.com/lmoroz/local-video-viewer/issues/36)): videos on disk, in the playlist on YouTube, unavailable on YouTube, still to download, and kept on disk but unavailable on YouTube or no longer in the playlist (all local videos of a playlist gone from YouTube). Click a column header to sort by it. Subscriptions checked by 2.3.0 show the local counts after their next check.
+- Filter "With videos gone from YouTube".
+
+### Changed
+
+- The subscriptions table takes the whole window width left of the sidebar; the queue moved into the sidebar with adding playlists and the settings, and the sidebar stays in view while the table scrolls.
+- "Unavailable" counts every private or deleted video of the playlist, including downloaded ones (2.3.0 counted only those not downloaded yet).
+- The status of a playlist with videos to download reads "Not complete"; the number is in its own column.
+- Version 2.4.0 in `frontend/package.json` and `build/config.yml`.
+
 ## [2.3.0] — 2026-12-13 17:49
 
 ### Added

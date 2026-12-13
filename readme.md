@@ -187,7 +187,9 @@ The cloud button in the window title bar opens the Downloads page and shows how 
 1. **Subscriptions**: a YouTube playlist URL and the folder yt-dlp runs in (the folder that holds the playlist folder, as when yt-dlp is started there by hand).
    They are added by URL, or imported from the library open on the home page: every playlist folder whose `000 - *.info.json` has a YouTube playlist URL becomes a subscription.
 2. **Check**: the playlist is listed on YouTube and compared with `archive.txt` in that folder.
-   The status shows the result: up to date, N missing, gone from YouTube, a folder conflict, or a folder renamed.
+   The subscriptions table takes the whole width left of the sidebar and shows per playlist: videos on disk, videos in the playlist on YouTube, unavailable ones (private, deleted), videos still to download, and videos kept on disk that are unavailable on YouTube or no longer in the playlist (for a playlist gone from YouTube: all of them).
+   A click on a column header sorts by it; the status says up to date, not complete, gone from YouTube, folder conflict, or folder renamed.
+   The right sidebar (queue, adding playlists, settings) stays in view while the table scrolls.
 3. **Download**: yt-dlp runs exactly as by hand, with its own `yt-dlp.conf` next to `yt-dlp.exe` (folder and file names, archive, cookies, pauses).
    Automatic download is off for every new subscription: a check only reports, and the Download button starts it.
    With the Auto switch on, the missing videos download after every check.

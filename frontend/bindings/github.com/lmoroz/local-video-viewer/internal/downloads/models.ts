@@ -16,7 +16,8 @@ export interface CheckResult {
     "missing": Entry[] | null;
 
     /**
-     * Unavailable are private or deleted videos; they are not downloadable.
+     * Unavailable are private or deleted videos, downloaded or not; they
+     * cannot be downloaded.
      */
     "unavailable": Entry[] | null;
 
@@ -50,6 +51,14 @@ export interface CheckResult {
      * (2026.12: a trailing "." became "#").
      */
     "folderMismatch": boolean;
+
+    /**
+     * Local counts the video files in the playlist folder; LocalOnly those of
+     * them whose video is unavailable on YouTube or no longer in the playlist
+     * (files without an [id] in the name are not counted there).
+     */
+    "local": number;
+    "localOnly": number;
 }
 
 /**
@@ -78,6 +87,21 @@ export interface CheckSummary {
      */
     "renamedFrom"?: string;
     "renameError"?: string;
+
+    /**
+     * Local counts the video files in the playlist folder, LocalOnly those
+     * whose video is unavailable on YouTube or no longer in the playlist (all
+     * of them when the playlist is Gone). nil: not known (checks made before
+     * 2.4.0, or no playlist folder found for a failed check).
+     */
+    "local"?: number | null;
+    "localOnly"?: number | null;
+
+    /**
+     * Gone is set when the check failed because the playlist no longer exists
+     * on YouTube.
+     */
+    "gone"?: boolean;
 
     /**
      * Error is set when the check failed; the counts are zero then.
