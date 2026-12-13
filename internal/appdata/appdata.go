@@ -22,6 +22,9 @@ const (
 type Paths struct {
 	// Portable is true when the data lives next to the executable.
 	Portable bool
+	// DataDir is the app's own data folder: it holds CacheDir and the files
+	// that are not a cache (download subscriptions and settings).
+	DataDir string
 	// CacheDir holds the metadata cache file.
 	CacheDir string
 	// WebviewDir is the WebView2 user data folder (localStorage lives there);
@@ -35,7 +38,8 @@ type Paths struct {
 // Resolve picks the data folders for an executable located in exeDir.
 // userConfigDir is os.UserConfigDir() (%APPDATA% on Windows).
 func Resolve(exeDir, userConfigDir string) Paths {
-	installed := Paths{CacheDir: filepath.Join(userConfigDir, AppName, "cache")}
+	profile := filepath.Join(userConfigDir, AppName)
+	installed := Paths{DataDir: profile, CacheDir: filepath.Join(profile, "cache")}
 	if _, err := os.Stat(filepath.Join(exeDir, MarkerFile)); err != nil {
 		return installed
 	}
@@ -46,6 +50,7 @@ func Resolve(exeDir, userConfigDir string) Paths {
 	}
 	return Paths{
 		Portable:   true,
+		DataDir:    root,
 		CacheDir:   filepath.Join(root, "cache"),
 		WebviewDir: filepath.Join(root, "webview"),
 	}
