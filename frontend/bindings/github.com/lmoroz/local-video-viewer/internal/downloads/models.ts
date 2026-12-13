@@ -111,13 +111,45 @@ export interface CheckSummary {
 }
 
 /**
- * CurrentVideo is the video a running playlist is downloading.
+ * CurrentVideo is the video a running playlist is downloading and what yt-dlp
+ * is doing with it: a video is usually two files (video and audio), each
+ * preceded by a pause, then merged and tagged.
  */
 export interface CurrentVideo {
     "id": string;
     "title": string;
+    "phase": string;
+
+    /**
+     * Item of Items is the position in the playlist.
+     */
+    "item": number;
+    "items": number;
+
+    /**
+     * File of Files is the file being downloaded; FileKind is "video",
+     * "audio" or "" (a single file holding both, or unknown).
+     */
+    "file": number;
+    "files": number;
+    "fileKind": string;
+
+    /**
+     * Downloaded and Total are the bytes of the current file.
+     */
     "downloaded": number;
     "total": number;
+
+    /**
+     * SleepUntil is when the current pause ends (PhaseSleeping).
+     */
+    "sleepUntil": string | null;
+
+    /**
+     * Step is the post-processor at work (PhaseProcessing): Merger, Metadata,
+     * EmbedThumbnail, MoveFiles…
+     */
+    "step": string;
 }
 
 /**

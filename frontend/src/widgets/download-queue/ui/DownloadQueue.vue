@@ -1,5 +1,5 @@
 <script setup>
-  import { ref } from 'vue'
+  import { onBeforeUnmount, onMounted, ref } from 'vue'
   import {
     DownloadService,
     finishedJobs,
@@ -10,7 +10,61 @@
 
   const showFinished = ref(false)
 
+  // Ticks once a second for the pause countdown.
+  const now = ref(Date.now())
+  let clock = null
+  onMounted(() => (clock = setInterval(() => (now.value = Date.now()), 1000)))
+  onBeforeUnmount(() => clearInterval(clock))
+
   const percent = current => (current && current.total > 0 ? Math.min(100, (current.downloaded / current.total) * 100) : 0)
+
+  // A determinate bar only while bytes are moving; pauses, preparing and post-processing run without a known end.
+  const indeterminate = current => !current || current.phase !== 'downloading' || !current.total
+
+  // yt-dlp's post-processors (the names its progress hook reports).
+  const STEPS = {
+    Merger: 'Merging video and audio',
+    Metadata: 'Adding metadata',
+    FFmpegMetadata: 'Adding metadata',
+    EmbedThumbnail: 'Embedding the thumbnail',
+    MoveFiles: 'Moving into place',
+    MetadataParser: 'Reading metadata',
+    FixupM3u8: 'Fixing the container',
+    FixupM4a: 'Fixing the container',
+    FixupDuplicateMoov: 'Fixing the container',
+    FixupTimestamp: 'Fixing timestamps',
+    SponsorBlock: 'Fetching SponsorBlock segments',
+    ModifyChapters: 'Cutting chapters'
+  }
+
+  const fileLabel = c => {
+    const kind = c.fileKind === 'video' ? 'Video' : c.fileKind === 'audio' ? 'Audio' : 'File'
+    return c.files > 1 ? `${kind} · file ${c.file} of ${c.files}` : kind
+  }
+
+  // What yt-dlp is doing with the current video, in words.
+  const phase = c => {
+    if (!c) return { icon: 'bi-hourglass', text: 'Starting yt-dlp…' }
+    switch (c.phase) {
+      case 'sleeping': {
+        const left = c.sleepUntil ? Math.max(0, Math.ceil((Date.parse(c.sleepUntil) - now.value) / 1000)) : 0
+        const next = c.files > 1 ? ` file ${Math.min(c.file + 1, c.files)} of ${c.files}` : ' the download'
+        return {
+          icon: 'bi-pause-circle',
+          text: `Pause before${next}: ${left} s`,
+          title: 'yt-dlp waits between files (--sleep-interval in yt-dlp.conf)'
+        }
+      }
+      case 'downloading': {
+        const bytes = c.total ? ` · ${formatBytes(c.downloaded)} / ${formatBytes(c.total)} · ${Math.floor(percent(c))}%` : ''
+        return { icon: 'bi-download', text: fileLabel(c) + bytes }
+      }
+      case 'processing':
+        return { icon: 'bi-gear', text: STEPS[c.step] || c.step || 'Processing' }
+      default:
+        return { icon: 'bi-search', text: c.items > 1 ? `Preparing item ${c.item} of ${c.items}…` : 'Preparing…' }
+    }
+  }
 
   const formatBytes = bytes => {
     if (!bytes) return ''
@@ -62,15 +116,19 @@
         <div class="flex items-start gap-3">
           <div class="min-w-0 flex-1">
             <div class="text-white font-medium truncate">{{ job.title || job.playlistId }}</div>
-            <div class="text-xs text-gray-400 truncate">
+            <div
+              class="text-xs text-gray-400 truncate"
+              :title="job.current?.title || ''">
               {{ job.done }} of {{ job.total }} downloaded
-              <template v-if="job.current">
-                · {{ job.current.title || job.current.id }}
-                <template v-if="job.current.total">
-                  · {{ formatBytes(job.current.downloaded) }} / {{ formatBytes(job.current.total) }}
-                </template>
-              </template>
-              <template v-else> · waiting for yt-dlp</template>
+              <template v-if="job.current?.title || job.current?.id">· {{ job.current.title || job.current.id }}</template>
+            </div>
+            <div
+              class="text-xs text-sky-300/90 truncate flex items-center gap-1.5 mt-0.5"
+              :title="phase(job.current).title || phase(job.current).text">
+              <i
+                class="bi"
+                :class="[phase(job.current).icon, { 'animate-spin': phase(job.current).icon === 'bi-gear' }]" />
+              <span class="truncate">{{ phase(job.current).text }}</span>
             </div>
           </div>
           <button
@@ -83,6 +141,10 @@
         </div>
         <div class="mt-2 h-1.5 rounded bg-gray-700 overflow-hidden">
           <div
+            v-if="indeterminate(job.current)"
+            class="bar-indeterminate h-full w-1/3 rounded bg-blue-500/70" />
+          <div
+            v-else
             class="h-full bg-blue-500 transition-[width] duration-300"
             :style="{ width: percent(job.current) + '%' }" />
         </div>
@@ -167,3 +229,19 @@
     </div>
   </section>
 </template>
+
+<style scoped>
+  /* A block sliding across: something is going on, without a known end. */
+  .bar-indeterminate {
+    animation: slide 1.6s ease-in-out infinite;
+  }
+
+  @keyframes slide {
+    from {
+      transform: translateX(-100%);
+    }
+    to {
+      transform: translateX(300%);
+    }
+  }
+</style>
