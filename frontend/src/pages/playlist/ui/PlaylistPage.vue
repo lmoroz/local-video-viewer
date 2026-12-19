@@ -3,7 +3,8 @@
   import { useRouter, onBeforeRouteLeave } from 'vue-router'
   import api from '@/shared/api'
   import { formatDuration, formatDate, sortVideos } from '@/shared/lib/utils.js'
-  import { videoProgress, viewOptions } from '@/entities/settings/model/useSettings'
+  import { viewOptions } from '@/entities/settings/model/useSettings'
+  import { videoKey } from '@/entities/video/model/progress'
   import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
 
   const props = defineProps({
@@ -31,7 +32,7 @@
 
   const videoRoute = video => ({
     name: 'Video',
-    params: { videoId: video.id || video.filename, playlistId: props.id },
+    params: { videoId: videoKey(video), playlistId: props.id },
     query: { dir: props.dir }
   })
 
@@ -215,11 +216,8 @@
                   class="w-full h-full flex items-center justify-center text-gray-400">
                   <i class="bi bi-play-circle text-3xl" />
                 </div>
-                <div
-                  v-if="videoProgress[video.id] && video.duration > 0"
-                  class="absolute bottom-0 left-0 h-1 bg-red-600 z-10"
-                  :style="{ width: Math.min((videoProgress[video.id] / video.duration) * 100, 100) + '%' }" />
-                <div class="absolute bottom-1 right-1 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
+                <VideoProgress :video="video" />
+                <div class="absolute bottom-2 right-1 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
                   {{ formatDuration(video.duration) }}
                 </div>
               </div>
