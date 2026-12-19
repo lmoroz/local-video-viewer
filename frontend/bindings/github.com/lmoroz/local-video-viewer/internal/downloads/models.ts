@@ -174,6 +174,8 @@ export interface FinishedJob {
     "downloaded": number;
     "remaining": number;
     "errors": string[] | null;
+    "skipped": number;
+    "skippedVideos": SkippedVideo[] | null;
 
     /**
      * why yt-dlp failed; empty on success or cancel
@@ -228,13 +230,20 @@ export interface JobState {
 
     /**
      * Total is the number of videos the check found missing; Done how many of
-     * them are downloaded; Remaining = Total - Done.
+     * them are downloaded; Remaining how many are still to come (the missing
+     * videos that were skipped count in neither).
      */
     "total": number;
     "done": number;
     "remaining": number;
     "current": CurrentVideo | null;
     "errors": string[] | null;
+
+    /**
+     * Skipped counts the videos passed over; SkippedVideos lists the first of them.
+     */
+    "skipped": number;
+    "skippedVideos": SkippedVideo[] | null;
     "startedAt": string | null;
 }
 
@@ -281,6 +290,21 @@ export interface Settings {
      * hours ago.
      */
     "checkIntervalHours": number;
+}
+
+/**
+ * SkippedVideo is a video a download passed over because nobody can download
+ * it now (private, deleted, not started yet, members-only).
+ */
+export interface SkippedVideo {
+    "id": string;
+    "title": string;
+    "reason": string;
+
+    /**
+     * Message is what yt-dlp said; empty for videos skipped before any request.
+     */
+    "message": string;
 }
 
 /**

@@ -434,10 +434,10 @@ func errString(err error) string {
 // settingsDownloader runs the yt-dlp from the current settings.
 type settingsDownloader struct{ store *Store }
 
-func (d settingsDownloader) Download(ctx context.Context, url, dir string, on func(DownloadEvent)) error {
+func (d settingsDownloader) Download(ctx context.Context, url, dir string, skip []string, on func(DownloadEvent)) error {
 	exe, err := ResolveExe(d.store.Settings().YtDlpPath)
 	if err != nil {
 		return err
 	}
-	return YtDlp{Exe: exe}.Download(ctx, url, dir, on)
+	return YtDlp{Exe: exe}.Download(ctx, url, dir, skip, on)
 }

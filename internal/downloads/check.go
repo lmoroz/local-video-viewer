@@ -74,6 +74,10 @@ type CheckResult struct {
 	// (files without an [id] in the name are not counted there).
 	Local     int `json:"local"`
 	LocalOnly int `json:"localOnly"`
+
+	// skip are the IDs of the unavailable videos that are not in archive.txt:
+	// the download asks yt-dlp to pass over them (see YtDlp.Download).
+	skip []string
 }
 
 // Summary is the persisted form of the result.
@@ -101,6 +105,17 @@ var unavailableTitles = map[string]bool{
 	"[Private video]":     true,
 	"[Deleted video]":     true,
 	"[Unavailable video]": true,
+}
+
+// unavailable reports a flat entry of a video nobody can download: one with a
+// placeholder title, or a YouTube entry without a title. yt-dlp 2026.12 lists
+// private and deleted videos with every field but the id empty, signed in or
+// not (measured in #57); other sites may leave titles out of flat listings.
+func (e *flatEntry) unavailable() bool {
+	if unavailableTitles[e.Title] {
+		return true
+	}
+	return e.Title == "" && (e.IEKey == "" || strings.EqualFold(e.IEKey, "youtube"))
 }
 
 type flatPlaylist struct {
@@ -153,8 +168,11 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 		}
 		res.Total++
 		entry := Entry{ID: e.ID, Title: e.Title, Index: i + 1}
-		if unavailableTitles[e.Title] {
+		if e.unavailable() {
 			res.Unavailable = append(res.Unavailable, entry)
+			if !archive.Has(e.IEKey, e.ID) {
+				res.skip = append(res.skip, e.ID)
+			}
 			continue
 		}
 		available[e.ID] = true

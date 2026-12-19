@@ -111,7 +111,13 @@ func marksArgs(file string) []string {
 
 // Download implements Downloader: the manual `yt-dlp <url>` run in dir, with
 // machine-readable progress.
-func (y YtDlp) Download(ctx context.Context, url, dir string, on func(DownloadEvent)) error {
+//
+// The videos in skip are passed over before yt-dlp requests them, by an id
+// match filter, unless the user's config has --match-filters of its own (see
+// skipArgs). Error lines of videos nobody can download now (private, deleted,
+// not started, members-only) become EventSkip; yt-dlp still exits 1 for them,
+// which is not a failure when they are the only errors.
+func (y YtDlp) Download(ctx context.Context, url, dir string, skip []string, on func(DownloadEvent)) error {
 	marks, err := os.CreateTemp("", "lvv-marks-*.txt")
 	if err != nil {
 		return err
@@ -120,27 +126,47 @@ func (y YtDlp) Download(ctx context.Context, url, dir string, on func(DownloadEv
 	marks.Close()
 	defer os.Remove(marksPath)
 
+	filterArgs, filter, err := y.skipArgs(ctx, dir, skip)
+	if err != nil {
+		return err // cancelled
+	}
+	skipSet := make(map[string]bool, len(skip))
+	for _, id := range skip {
+		skipSet[id] = true
+	}
+
 	// stdout, stderr and the marks file are read by three goroutines:
-	// serialize the callbacks.
+	// serialize the callbacks and the outcome counters.
 	var mu sync.Mutex
+	var skips, failures int
+	lastFailure := ""
 	report := on
 	on = func(ev DownloadEvent) {
 		mu.Lock()
 		defer mu.Unlock()
+		switch ev.Kind {
+		case EventSkip:
+			skips++
+		case EventError:
+			failures++
+			lastFailure = ev.Message
+		}
 		report(ev)
 	}
-	args := append(append(append([]string{}, downloadArgs...), marksArgs(marksPath)...), url)
+	args := append(append(append(append([]string{}, downloadArgs...), marksArgs(marksPath)...), filterArgs...), url)
 	cmd := exec.Command(y.Exe, args...)
 	cmd.Dir = dir
 	cmd.Stdout = &lineWriter{fn: func(line string) {
 		if ev, ok := parseOutputLine(line); ok {
+			on(ev)
+		} else if ev, ok := parseFilterSkip(line, filter, skipSet); ok {
 			on(ev)
 		}
 	}}
 	stderr := &tailBuffer{max: 16 << 10}
 	cmd.Stderr = &lineWriter{tee: stderr, fn: func(line string) {
 		if msg, ok := strings.CutPrefix(strings.TrimSpace(line), "ERROR: "); ok {
-			on(DownloadEvent{Kind: EventError, Message: msg})
+			on(errorEvent(msg))
 		}
 	}}
 	stop := tailFile(marksPath, 250*time.Millisecond, func(line string) {
@@ -150,10 +176,166 @@ func (y YtDlp) Download(ctx context.Context, url, dir string, on func(DownloadEv
 	})
 	err = run(ctx, cmd)
 	stop() // reads what is left
-	if err != nil {
-		return ytDlpError(err, stderr.String())
+	if err == nil {
+		return nil
 	}
-	return nil
+	mu.Lock()
+	defer mu.Unlock()
+	var exitErr *exec.ExitError
+	if errors.As(err, &exitErr) && ctx.Err() == nil {
+		switch {
+		case exitErr.ExitCode() == 1 && failures == 0 && skips > 0:
+			return nil // yt-dlp exits 1 for the skipped videos alone
+		case lastFailure != "":
+			return fmt.Errorf("yt-dlp: %s", lastFailure)
+		}
+	}
+	return ytDlpError(err, stderr.String())
+}
+
+// maxSkipFilterIDs bounds the id match filter: yt-dlp tests every condition
+// on every entry, and the Windows command line is limited to 32K characters.
+const maxSkipFilterIDs = 300
+
+var plainID = regexp.MustCompile(`^[A-Za-z0-9_-]+$`)
+
+// skipArgs returns the --match-filters arguments that make yt-dlp pass over
+// the videos in skip at the flat-playlist stage, and the filter itself.
+//
+// A filter on title or availability does not work there: the flat entries of
+// private and deleted videos have every field but the id empty, and yt-dlp
+// lets an entry with incomplete info pass a condition on a missing field. An
+// id filter skips them before any request (#57).
+//
+// yt-dlp ORs every --match-filters: one added here would let through what a
+// filter in the user's config rejects. So nothing is added when the config
+// has one; the skipped videos then come out as error lines, which Download
+// reports as EventSkip anyway.
+func (y YtDlp) skipArgs(ctx context.Context, dir string, skip []string) (args []string, filter string, err error) {
+	filter = skipFilter(skip)
+	if filter == "" {
+		return nil, "", nil
+	}
+	has, err := y.configHasMatchFilter(ctx, dir)
+	if err != nil || has {
+		return nil, "", err
+	}
+	return []string{"--match-filters", filter}, filter, nil
+}
+
+// skipFilter is the match filter rejecting the given ids (at most
+// maxSkipFilterIDs of them; "" for none).
+func skipFilter(skip []string) string {
+	var conds []string
+	for _, id := range skip {
+		if len(conds) == maxSkipFilterIDs {
+			break
+		}
+		if plainID.MatchString(id) { // nothing that could break the filter syntax
+			conds = append(conds, "id!='"+id+"'")
+		}
+	}
+	return strings.Join(conds, " & ")
+}
+
+// configHasMatchFilter reports whether a yt-dlp run in dir loads a config
+// with --match-filters. `yt-dlp -v` without a URL prints every config file it
+// loads with its arguments, then exits 2 without a request (about 1.5 s);
+// without --no-cookies it would load and rewrite the cookies file. When the
+// configs cannot be read from its output, it reports true: adding nothing is
+// the safe side.
+func (y YtDlp) configHasMatchFilter(ctx context.Context, dir string) (bool, error) {
+	cmd := exec.Command(y.Exe, "--encoding", "utf-8", "-v", "--no-cookies", "--no-cookies-from-browser")
+	cmd.Dir = dir
+	out := &tailBuffer{max: 64 << 10}
+	cmd.Stderr = out
+	if err := run(ctx, cmd); err != nil && ctx.Err() != nil {
+		return false, ctx.Err()
+	}
+	has, known := configsHaveMatchFilter(out.String())
+	return has || !known, nil
+}
+
+// matchFilterArg is --match-filter, --match-filters or an abbreviation of
+// them (yt-dlp accepts "--match-f"), as an item of the printed argument list.
+var matchFilterArg = regexp.MustCompile(`['"]--match-f`)
+
+// configsHaveMatchFilter reads the config lines of `yt-dlp -v`:
+//
+//	[debug] Command-line config: ['-v', '--no-cookies']
+//	[debug] Portable config "E:\Progs\yt-dlp\yt-dlp.conf": ['--js-runtimes', 'node', ...]
+//	[debug] Home config "yt-dlp.conf": [...]
+//
+// known is false when the command-line config line is missing.
+func configsHaveMatchFilter(stderr string) (has, known bool) {
+	for _, line := range splitLines(stderr) {
+		line = strings.TrimSpace(line)
+		if !strings.HasPrefix(line, "[debug] ") || !strings.Contains(line, "config") {
+			continue
+		}
+		if strings.HasPrefix(line, "[debug] Command-line config: ") {
+			known = true
+		}
+		if matchFilterArg.MatchString(line) {
+			has = true
+		}
+	}
+	return has, known
+}
+
+// filterSkipLine is what yt-dlp prints for an entry its match filter rejects;
+// the name is the title or, for an untitled entry, the id.
+var filterSkipLine = regexp.MustCompile(`^\[download\] (.+) does not pass filter \((.+)\), skipping \.\.$`)
+
+// parseFilterSkip turns the line of an entry rejected by our id filter into
+// an EventSkip.
+func parseFilterSkip(line, filter string, skip map[string]bool) (DownloadEvent, bool) {
+	if filter == "" {
+		return DownloadEvent{}, false
+	}
+	m := filterSkipLine.FindStringSubmatch(strings.TrimRight(line, "\r\n"))
+	if m == nil || m[2] != filter {
+		return DownloadEvent{}, false
+	}
+	ev := DownloadEvent{Kind: EventSkip, Reason: SkipUnavailable}
+	if skip[m[1]] {
+		ev.VideoID = m[1]
+	} else {
+		ev.Title = m[1] // a placeholder title such as "[Private video]"
+	}
+	return ev, true
+}
+
+// errorLine is an error yt-dlp reports for one video: "[youtube] <id>: <text>".
+var errorLine = regexp.MustCompile(`^\[[^\]]+\] ([^\s:]+): (.+)$`)
+
+// skipRules tell the errors of videos nobody can download now from real
+// failures, by YouTube's messages as yt-dlp prints them (2026.12, #57).
+// Geo blocks and sign-in prompts (age, bot check) stay errors: a proxy or
+// cookies fix them.
+var skipRules = []struct {
+	re     *regexp.Regexp
+	reason string
+}{
+	{regexp.MustCompile(`^Private video\b|\bThis video is private\b`), SkipPrivate},
+	{regexp.MustCompile(`\bmembers-only\b|\bavailable to this channel's members\b`), SkipMembersOnly},
+	{regexp.MustCompile(`\blive event will begin\b|^Premieres? in\b|^Premiere will begin\b|\bwill begin shortly\b`), SkipUpcoming},
+	{regexp.MustCompile(`^Video unavailable\b|^This video has been removed\b|\bThis video is no longer available\b|^This video is unavailable\b`), SkipRemoved},
+}
+
+var notSkipped = regexp.MustCompile(`(?i)\bcountry\b|\bgeo[ -]?restrict|\bsign in to confirm\b`)
+
+// errorEvent turns the text of an "ERROR: " line into an EventSkip for a
+// video nobody can download now, or an EventError.
+func errorEvent(msg string) DownloadEvent {
+	if m := errorLine.FindStringSubmatch(msg); m != nil && !notSkipped.MatchString(m[2]) {
+		for _, r := range skipRules {
+			if r.re.MatchString(m[2]) {
+				return DownloadEvent{Kind: EventSkip, VideoID: m[1], Reason: r.reason, Message: msg}
+			}
+		}
+	}
+	return DownloadEvent{Kind: EventError, Message: msg}
 }
 
 var (
