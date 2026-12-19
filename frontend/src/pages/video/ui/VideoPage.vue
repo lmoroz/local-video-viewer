@@ -2,7 +2,8 @@
   import { ref, computed, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import api from '@/shared/api'
-  import { settings, videoProgress } from '@/entities/settings/model/useSettings'
+  import { settings } from '@/entities/settings/model/useSettings'
+  import { markWatched, videoKey } from '@/entities/video/model/progress'
   import { sortVideos } from '@/shared/lib/utils.js'
   import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
 
@@ -66,15 +67,15 @@
   })
 
   const handleVideoEnd = () => {
-    const id = props.videoId
-    delete videoProgress.value[id]
+    // The route's videoId is the progress key the player saves under.
+    markWatched(props.videoId, Math.max(duration.value || 0, videoData.value?.duration || 0))
     if (autoPlay.value) {
       const nextIndex = currentVideoIndex.value + 1
       if (nextIndex < displayVideos.value.length) {
         const nextVideo = displayVideos.value[nextIndex]
         router.push({
           name: 'Video',
-          params: { videoId: nextVideo.id || nextVideo.filename, playlistId: props.playlistId },
+          params: { videoId: videoKey(nextVideo), playlistId: props.playlistId },
           query: { dir: props.dir }
         })
       }
