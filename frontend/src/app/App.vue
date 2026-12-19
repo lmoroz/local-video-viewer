@@ -1,6 +1,7 @@
 <script setup>
   import { onBeforeMount, onBeforeUnmount, onMounted, ref } from 'vue'
   import { fadeIn, fadeOut } from '@/shared/lib/animations.js'
+  import { scrollToTop } from '@/shared/lib/scrollRestoration'
   import useMuddleClickHandler from '@/shared/lib/useMuddleClickHandler.js'
   import useExternalLinks from '@/shared/lib/useExternalLinks.js'
   import { useVideoLayer } from '@/features/mini-player/model/useMiniPlayer'
@@ -36,6 +37,7 @@
          previous page has faded out: the cue for the video layer to bring the video page into view. -->
     <router-view v-slot="{ Component, route }">
       <transition
+        @before-enter="scrollToTop(route)"
         @enter="onEnter"
         @leave="onLeave"
         v-bind:css="false"

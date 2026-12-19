@@ -92,9 +92,10 @@
           params: { videoId: videoKey(nextVideo), playlistId: props.playlistId },
           query: { dir: props.dir }
         }
-        // Navigating would take the user off the overlay page.
+        // Navigating would take the user off the overlay page. Replacing the entry keeps Back on the page
+        // the first video was opened from.
         if (isMini.value) playNextInMiniPlayer(next)
-        else router.push(next)
+        else router.replace(next)
       }
     }
   }
@@ -142,11 +143,6 @@
     :class="{ 'mini-host': isMini }">
     <StickyHeader
       ref="headerRef"
-      :to="{
-        name: 'Playlist',
-        params: { id: props.playlistId },
-        query: { dir: props.dir }
-      }"
       :to-title="playlistTitle"
       :dir="props.dir"
       :page-title="videoData?.title || videoId" />
