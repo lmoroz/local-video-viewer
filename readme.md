@@ -215,6 +215,7 @@ The star button in the window title bar opens the Favorites page and shows how m
 3. **The Favorites page** lists favorite and bookmarked videos from every library, newest first, with their bookmarks.
    A video opens with its playlist in the sidebar; a bookmark opens the video at its moment.
    A video whose file is gone is greyed out and marked as unavailable; it can still be removed.
+   An entry unstarred on the page stays in place with an Undo button until you leave the page.
 4. Favorites are kept by the app in `favorites.v1.json` in its data folder (`%APPDATA%\LocalVideoViewer`, or `data` next to the exe in the portable version) and are shared by all open windows.
 
 ## Window

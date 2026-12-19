@@ -36,4 +36,6 @@
 - [x] #57 Downloads: skip private and deleted videos instead of reporting them as errors
 - [x] #58 Backdrop: dark cosmic theme with a light animation on Home
 - [x] #63 Security: escape video descriptions, tighten the CSP
+- [x] #75 Fixes from the QA pass: scroll anchor, mini-player Back label, Downloads sidebar and filter, window edge resize
+- [x] #77 Favorites fixes from the QA pass: double unstar, store write retry, videos without info.json
 - [x] #59 Docs and version 2.7.0
