@@ -28,6 +28,7 @@
 </script>
 
 <template>
+  <AppBackdrop :animated="$route.name === 'Home'" />
   <WindowTitleBar />
   <div
     ref="wrapper"
