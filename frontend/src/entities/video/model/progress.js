@@ -1,7 +1,18 @@
 import { videoProgress } from '@/entities/settings/model/useSettings'
 
-// The key of a video in routes and in the saved progress: the yt-dlp ID, else the file name.
+// The key of a video in routes and in the saved progress: the yt-dlp ID, else the file name. The ID is the one of the
+// *.info.json, else the [ID] in the file name, in every list since 2.7.0 (before, the playlist page had no ID for a
+// video without *.info.json and keyed it by file name).
 export const videoKey = video => video?.id || video?.filename || ''
+
+// Whether a route's video ID names the video: its key, or its file name (an older link, or progress saved before 2.7.0).
+export const isVideoFor = (video, id) => Boolean(video && id && (video.id === id || video.filename === id))
+
+// The raw saved position: under the video's key, else under its file name (saved by the playlist page before 2.7.0).
+export const savedProgress = video => {
+  const key = videoKey(video)
+  return videoProgress.value[key] ?? (video?.filename && video.filename !== key ? videoProgress.value[video.filename] : undefined)
+}
 
 // A video counts as watched in its last 10 seconds or from 95 % on.
 // The player starts a watched video from the beginning, so the mark and the restart agree.
@@ -13,7 +24,7 @@ export const isWatchedAt = (time, duration) =>
 
 // Saved position in seconds (0 when there is none). Values are numbers since 1.x; parseFloat keeps any string ones readable.
 export const getSavedTime = video => {
-  const time = parseFloat(videoProgress.value[videoKey(video)])
+  const time = parseFloat(savedProgress(video))
   return time > 0 ? time : 0
 }
 

@@ -430,6 +430,10 @@ func (ix *Indexer) playlistInfo(ctx context.Context, path string, l listing) (pl
 
 // video builds a Video for the file name in folder path. withDescription also
 // reads the *.description file (the playlist page needs it, the global list does not).
+//
+// The ID is the "id" of the video's info file, else the first [ID] in the file
+// name (videoID): the same in every list, so one file has one key in routes,
+// progress and favorites.
 func (ix *Indexer) video(path string, l listing, name string, withDescription bool) Video {
 	base := baseName(name)
 	var meta Metadata
@@ -437,7 +441,7 @@ func (ix *Indexer) video(path string, l listing, name string, withDescription bo
 		meta = ix.cache.Get(filepath.Join(path, infoName))
 	}
 	v := Video{
-		ID:          meta.ID,
+		ID:          videoID(meta, name),
 		Filename:    name,
 		Title:       cmp.Or(meta.FullTitle, meta.Title, name),
 		Uploader:    meta.Uploader,
@@ -460,9 +464,6 @@ func (ix *Indexer) video(path string, l listing, name string, withDescription bo
 			}
 		}
 	} else {
-		if v.ID == "" {
-			v.ID, _ = idFromName(name)
-		}
 		if info, err := os.Stat(v.Path); err == nil {
 			v.CTime = creationTimeMillis(info)
 		}
@@ -523,6 +524,16 @@ func (l listing) videos() []string {
 		}
 	}
 	return out
+}
+
+// videoID is the ID of a video file: the "id" of its info file, else the first
+// [ID] in its name, else empty (the frontend then keys the video by file name).
+func videoID(meta Metadata, name string) string {
+	if meta.ID != "" {
+		return meta.ID
+	}
+	id, _ := idFromName(name)
+	return id
 }
 
 func idFromName(name string) (string, bool) {

@@ -10,7 +10,8 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
+
+	"github.com/lmoroz/local-video-viewer/internal/atomicfile"
 )
 
 const (
@@ -106,7 +107,7 @@ func Save(path string, s State) error {
 	if err != nil {
 		return fmt.Errorf("window state: encode: %w", err)
 	}
-	if err := writeAtomic(path, raw); err != nil {
+	if err := atomicfile.Write(path, raw); err != nil {
 		return fmt.Errorf("window state: %w", err)
 	}
 	return nil
@@ -147,29 +148,4 @@ func (r Rect) intersect(o Rect) Rect {
 		return Rect{}
 	}
 	return Rect{X: x0, Y: y0, Width: x1 - x0, Height: y1 - y0}
-}
-
-// writeAtomic is the downloads store's write: a temp file in the same folder,
-// then a rename over the target.
-func writeAtomic(path string, raw []byte) error {
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), path); err != nil {
-		return fmt.Errorf("replace: %w", err)
-	}
-	return nil
 }

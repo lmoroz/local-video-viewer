@@ -34,15 +34,14 @@ const formatDescription = text => {
     .join('')
     .replace(/\r?\n/g, '<br>')
 }
+// A position or a length in YouTube style: 0:50, 1:40, 12:34, 1:02:03.
 const formatTime = seconds => {
-  if (!seconds && seconds !== 0) return '0:00'
-  const h = Math.floor(seconds / 3600)
-  const m = Math.floor((seconds % 3600) / 60)
-  const s = Math.floor(seconds % 60)
-
-  if (h > 0) return `${h}:${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-  if (m > 0) return `${m.toString().padStart(2, '0')}:${s.toString().padStart(2, '0')}`
-  return `0:${s.toString().padStart(2, '0')}`
+  const total = Math.floor(Number(seconds))
+  if (!Number.isFinite(total) || total < 0) return '0:00'
+  const h = Math.floor(total / 3600)
+  const m = Math.floor((total % 3600) / 60)
+  const ss = String(total % 60).padStart(2, '0')
+  return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
 const formatDate = dateStr => {

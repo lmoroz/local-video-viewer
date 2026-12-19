@@ -2,7 +2,7 @@
   import { ref, watch, nextTick, onMounted } from 'vue'
   import api from '@/shared/api'
   import { formatDuration, formatDate } from '@/shared/lib/utils.js'
-  import { videoKey } from '@/entities/video/model/progress'
+  import { isVideoFor, videoKey } from '@/entities/video/model/progress'
 
   const props = defineProps({
     videos: {
@@ -105,7 +105,7 @@
         }"
         replace
         class="flex gap-3 p-3 hover:bg-gray-700/50 transition-colors border-b border-gray-700/30 last:border-0 group"
-        :class="{ 'bg-blue-900/20 border-l-2 border-l-blue-500': videoKey(video) === String(currentVideoId) }">
+        :class="{ 'bg-blue-900/20 border-l-2 border-l-blue-500': isVideoFor(video, currentVideoId) }">
         <div class="w-24 aspect-video bg-gray-800 rounded overflow-hidden flex-shrink-0 relative">
           <img
             v-if="video.thumbnail"
@@ -127,8 +127,8 @@
           <div
             class="text-sm font-medium group-hover:text-blue-300 transition-colors"
             :class="{
-              'text-blue-400': videoKey(video) === String(currentVideoId),
-              'text-gray-200': videoKey(video) !== String(currentVideoId)
+              'text-blue-400': isVideoFor(video, currentVideoId),
+              'text-gray-200': !isVideoFor(video, currentVideoId)
             }">
             {{ video.title }}
           </div>

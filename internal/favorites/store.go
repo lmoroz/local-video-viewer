@@ -13,10 +13,11 @@ import (
 	"io/fs"
 	"log/slog"
 	"os"
-	"path/filepath"
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/lmoroz/local-video-viewer/internal/atomicfile"
 )
 
 const (
@@ -331,7 +332,7 @@ func (s *Store) commit(entries []Entry) error {
 	if err != nil {
 		return fmt.Errorf("favorites: encode: %w", err)
 	}
-	if err := writeAtomic(s.file, raw); err != nil {
+	if err := atomicfile.Write(s.file, raw); err != nil {
 		return fmt.Errorf("favorites: %w", err)
 	}
 	s.entries = entries
@@ -376,27 +377,4 @@ func newBookmarkID(taken map[string]bool) string {
 			return id
 		}
 	}
-}
-
-func writeAtomic(file string, raw []byte) error {
-	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(file)+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), file); err != nil {
-		return fmt.Errorf("replace: %w", err)
-	}
-	return nil
 }

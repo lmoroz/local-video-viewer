@@ -3,8 +3,9 @@
   import { videoKey } from '@/entities/video/model/progress'
   import { favoriteKey, isStarred, setStarred, snapshotOf, startFavorites } from '@/entities/favorites/model/useFavorites'
 
-  // Stars or unstars a video. Inside a link (a card, a list row) a click only toggles the star: it neither opens the
-  // video nor, with the middle button, a new window.
+  // Stars or unstars a video. On a card or a list row it lies over the link (a sibling: no button inside a link), in an
+  // element with the class star-host. A middle click does nothing: it opens no window (shared/lib/useMuddleClickHandler)
+  // and, outside a link, would otherwise start the browser's autoscroll, which swallows the next middle click.
   const props = defineProps({
     // A video of the API, with the page it opens (dir, playlistId) ...
     video: {
@@ -33,7 +34,7 @@
       type: String,
       default: 'icon'
     },
-    // Hidden until the link around it is hovered, unless the video is starred.
+    // Hidden until its .star-host is hovered, unless the video is starred.
     reveal: {
       type: Boolean,
       default: false
@@ -48,7 +49,8 @@
       : favoriteKey(props.dir, props.playlistId, videoKey(props.video))
   )
   const starred = computed(() => isStarred(key.value))
-  const label = computed(() => (starred.value ? 'Remove from favorites' : 'Add to favorites'))
+  // Distinct from the Favorites page's trash button ("Remove from favorites"), which also deletes the bookmarks.
+  const label = computed(() => (starred.value ? 'Unstar' : 'Add to favorites'))
   const busy = ref(false)
 
   const toggle = async () => {
@@ -74,6 +76,7 @@
     :aria-label="label"
     :aria-pressed="starred"
     @click.prevent.stop="toggle"
+    @mousedown.middle.prevent
     @auxclick.prevent.stop>
     <i
       class="bi"
@@ -147,12 +150,12 @@
     background: rgb(55 65 81 / 0.9);
   }
 
-  /* Shown while the link around it (card, list row) is hovered, or while it has keyboard focus. */
+  /* Shown while its card or list row (.star-host) is hovered, or while it has keyboard focus. */
   .star-toggle--reveal:not(.is-starred) {
     opacity: 0;
   }
 
-  a:hover .star-toggle--reveal,
+  .star-host:hover .star-toggle--reveal,
   .star-toggle--reveal:focus-visible {
     opacity: 1;
   }

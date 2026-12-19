@@ -11,6 +11,8 @@ import (
 	"slices"
 	"sync"
 	"time"
+
+	"github.com/lmoroz/local-video-viewer/internal/atomicfile"
 )
 
 const (
@@ -356,7 +358,7 @@ func (s *Store) commit(settings Settings, subs []Subscription) error {
 	if err != nil {
 		return fmt.Errorf("download store: encode: %w", err)
 	}
-	if err := writeAtomic(s.file, raw); err != nil {
+	if err := atomicfile.Write(s.file, raw); err != nil {
 		return fmt.Errorf("download store: %w", err)
 	}
 	s.settings, s.subs = settings, subs
@@ -394,27 +396,4 @@ func checkDir(dir string) (string, error) {
 		return "", fmt.Errorf("%s is not a folder", dir)
 	}
 	return dir, nil
-}
-
-func writeAtomic(file string, raw []byte) error {
-	dir := filepath.Dir(file)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
-		return err
-	}
-	tmp, err := os.CreateTemp(dir, "."+filepath.Base(file)+"-*.tmp")
-	if err != nil {
-		return err
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("write: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), file); err != nil {
-		return fmt.Errorf("replace: %w", err)
-	}
-	return nil
 }
