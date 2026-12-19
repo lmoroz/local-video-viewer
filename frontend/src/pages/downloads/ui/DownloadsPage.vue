@@ -7,7 +7,7 @@
 </script>
 
 <template>
-  <div class="min-h-screen">
+  <div class="downloads-page min-h-screen">
     <StickyHeader
       :to="{ name: 'Home' }"
       page-title="Downloads"
@@ -41,11 +41,18 @@
 </template>
 
 <style scoped>
-  /* Below the sticky page header (its height + a gap) and above the window bottom. */
+  /* The sticky page header (StickyHeader): HomeButton (h-15) + py-1 + border-b. The subscriptions toolbar and
+     table header pin right below it. */
+  .downloads-page {
+    --page-header-height: calc(3.75rem + 0.5rem + 1px);
+  }
+
+  /* Below the sticky page header (its height + its mb-6 gap) and above the window bottom by the page's pb-6,
+     so the end of the page does not push it up. */
   .sidebar {
-    --sidebar-top: 92px;
+    --sidebar-top: calc(var(--page-header-height) + 1.5rem);
     top: var(--sidebar-top);
-    max-height: calc(100dvh - var(--title-bar-height) - var(--sidebar-top) - 16px);
+    max-height: calc(100dvh - var(--title-bar-height) - var(--sidebar-top) - 1.5rem);
     scrollbar-width: thin;
   }
 </style>

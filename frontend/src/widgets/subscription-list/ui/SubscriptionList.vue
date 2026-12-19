@@ -1,5 +1,6 @@
 <script setup>
-  import { computed, ref } from 'vue'
+  import { useElementSize } from '@vueuse/core'
+  import { computed, ref, useTemplateRef } from 'vue'
   import { DownloadService, checkAllProgress, checkingAll, checkingIds, queuedJobs, runningJobs, subscriptions } from '@/entities/downloads/model/useDownloads'
 
   const FILTERS = {
@@ -27,6 +28,12 @@
   const confirmRemove = ref('')
   const actionError = ref('')
   let confirmTimer = null
+
+  // The toolbar is pinned under the page header and the table header right
+  // below it: its height (it wraps, an error line comes and goes) is the
+  // table header's offset.
+  const toolbar = useTemplateRef('toolbar')
+  const { height: toolbarHeight } = useElementSize(toolbar)
 
   const runningIds = computed(() => new Set(runningJobs.value.map(j => j.playlistId)))
   const queuedIds = computed(() => new Set(queuedJobs.value.map(j => j.playlistId)))
@@ -201,63 +208,73 @@
 </script>
 
 <template>
-  <section class="rounded-xl bg-gray-900/60 border border-gray-800 p-5">
-    <div class="flex flex-wrap items-center gap-3 mb-4">
-      <h2 class="text-lg font-semibold text-white flex items-center gap-2 mr-auto">
-        <i class="bi bi-collection-play text-blue-500" />
-        Subscriptions
-      </h2>
-      <input
-        v-model="text"
-        type="search"
-        placeholder="Filter…"
-        class="w-48 px-3 py-1.5 text-sm text-white bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500" />
-      <select
-        v-model="filter"
-        class="bg-gray-800 text-white text-sm px-3 py-1.5 border border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
-        <option
-          v-for="(label, key) in FILTERS"
-          :key="key"
-          :value="key">
-          {{ label }} ({{ counts[key] }})
-        </option>
-      </select>
-      <button
-        type="button"
-        :disabled="checkingAll"
-        class="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
-        title="Check every playlist on YouTube, one after another"
-        @click="checkAll">
-        <i
-          class="bi bi-arrow-repeat inline-block mr-1"
-          :class="{ 'animate-spin': checkingAll }" />
-        <template v-if="checkingAll && checkAllProgress.total">Checking {{ checkAllProgress.done }} / {{ checkAllProgress.total }}</template>
-        <template v-else>Check all</template>
-      </button>
+  <!-- overflow: clip rounds the pinned backgrounds at the corners and, unlike auto, creates no scroll container:
+       the sticky toolbar and table header follow the page. -->
+  <section
+    class="@container rounded-xl bg-gray-900/60 border border-gray-800 overflow-clip pb-5"
+    :style="{ '--toolbar-height': `${toolbarHeight}px` }">
+    <div
+      ref="toolbar"
+      class="toolbar sticky z-20">
+      <div class="pinned px-5 pt-5 pb-4">
+        <div class="flex flex-wrap items-center gap-3">
+          <h2 class="text-lg font-semibold text-white flex items-center gap-2 mr-auto">
+            <i class="bi bi-collection-play text-blue-500" />
+            Subscriptions
+          </h2>
+          <input
+            v-model="text"
+            type="search"
+            placeholder="Filter…"
+            class="w-48 px-3 py-1.5 text-sm text-white bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500" />
+          <select
+            v-model="filter"
+            class="bg-gray-800 text-white text-sm px-3 py-1.5 border border-gray-700 rounded-lg focus:ring-2 focus:ring-blue-500 outline-none">
+            <option
+              v-for="(label, key) in FILTERS"
+              :key="key"
+              :value="key">
+              {{ label }} ({{ counts[key] }})
+            </option>
+          </select>
+          <button
+            type="button"
+            :disabled="checkingAll"
+            class="px-3 py-1.5 text-sm rounded-lg bg-blue-600 text-white hover:bg-blue-500 disabled:opacity-60 disabled:cursor-not-allowed cursor-pointer"
+            title="Check every playlist on YouTube, one after another"
+            @click="checkAll">
+            <i
+              class="bi bi-arrow-repeat inline-block mr-1"
+              :class="{ 'animate-spin': checkingAll }" />
+            <template v-if="checkingAll && checkAllProgress.total">Checking {{ checkAllProgress.done }} / {{ checkAllProgress.total }}</template>
+            <template v-else>Check all</template>
+          </button>
+        </div>
+
+        <!-- In the pinned part: a failed action on a row far down the list is still in view. -->
+        <p
+          v-if="actionError"
+          class="mt-3 text-sm text-red-400 break-words">
+          {{ actionError }}
+        </p>
+      </div>
     </div>
 
     <p
-      v-if="actionError"
-      class="mb-3 text-sm text-red-400 break-words">
-      {{ actionError }}
-    </p>
-
-    <p
       v-if="subscriptions.length === 0"
-      class="text-gray-500 text-sm">
+      class="px-5 text-gray-500 text-sm">
       No subscriptions yet: add a playlist or import the current library.
     </p>
     <p
       v-else-if="rows.length === 0"
-      class="text-gray-500 text-sm">
+      class="px-5 text-gray-500 text-sm">
       No playlists match.
     </p>
 
-    <!-- Narrower than the columns need: scroll sideways instead of squeezing the titles away. -->
     <div
       v-else
-      class="overflow-x-auto">
-      <table class="w-full min-w-[46rem] text-sm table-fixed">
+      class="table-scroll">
+      <table class="w-full text-sm table-fixed">
         <colgroup>
           <col />
           <col class="w-[4.5rem]" />
@@ -267,13 +284,13 @@
             class="w-[3.75rem]" />
           <col class="w-40" />
           <col class="w-11" />
-          <col class="w-[5.5rem]" />
+          <col class="w-[6.75rem]" />
         </colgroup>
-        <thead class="text-left text-[11px] leading-tight uppercase text-gray-500 align-bottom">
+        <thead class="table-head text-left text-[11px] leading-tight uppercase text-gray-500 align-bottom">
           <tr>
             <th
               scope="col"
-              class="py-2 pr-3"
+              class="py-2 pl-5 pr-3"
               :aria-sort="ariaSort('title', 'folder')">
               <button
                 type="button"
@@ -350,7 +367,7 @@
             </th>
             <th
               scope="col"
-              class="py-2">
+              class="py-2 pr-5">
               <span class="sr-only">Actions</span>
             </th>
           </tr>
@@ -360,7 +377,7 @@
             v-for="sub in rows"
             :key="sub.playlistId"
             class="align-top hover:bg-white/[0.02]">
-            <td class="py-2 pr-3 min-w-0">
+            <td class="py-2 pl-5 pr-3 min-w-0">
               <a
                 :href="sub.url"
                 target="_blank"
@@ -426,7 +443,7 @@
                 :title="sub.auto ? 'New videos download after every check' : 'Off: checks only report; download with the Download button'"
                 @change="setAuto(sub, $event.target.checked)" />
             </td>
-            <td class="py-2 text-right whitespace-nowrap">
+            <td class="py-2 pr-5 text-right whitespace-nowrap">
               <button
                 type="button"
                 class="px-1.5 py-1 text-gray-300 hover:text-white cursor-pointer disabled:opacity-30 disabled:cursor-not-allowed"
@@ -465,8 +482,74 @@
     text-align: left;
   }
 
+  /* The toolbar pins under the page header (--page-header-height comes from the page), the table header under
+     the toolbar. Each overlaps the one above by 1px: fractional heights at 125 % scaling leave no hairline gap. */
+  .toolbar {
+    top: calc(var(--page-header-height, 0px) - 1px);
+    container: subs-toolbar / scroll-state;
+  }
+
+  .table-head {
+    container: subs-head / scroll-state;
+  }
+
+  /* The columns need 48.5rem. In a narrower card (a window smaller than the default one) the table scrolls
+     sideways in its own container instead of squeezing the titles away; that container would hold the sticky
+     table header in place of the page, so the header is pinned only when the table fits. */
+  .table-scroll {
+    overflow-x: auto;
+  }
+
+  .table-scroll > table {
+    min-width: 48.5rem;
+  }
+
+  @container (width >= 48.5rem) {
+    .table-scroll {
+      overflow-x: visible;
+    }
+
+    .table-head {
+      position: sticky;
+      z-index: 10;
+      top: calc(var(--page-header-height, 0px) - 2px + var(--toolbar-height, 0px));
+    }
+  }
+
   .sort-button {
     text-transform: inherit;
     text-align: inherit;
+  }
+
+  /* A background only while pinned: at rest the card looks as before, pinned it hides the rows passing under.
+     Nearly opaque: the blur is a bonus, CDP screenshots of the WebView2 window show the backdrop unblurred. */
+  .pinned,
+  .table-head th {
+    --pinned-background: rgb(17 24 39 / 0.95);
+    transition: background-color 0.15s;
+  }
+
+  @container subs-toolbar scroll-state(stuck: top) {
+    .pinned {
+      background-color: var(--pinned-background);
+      backdrop-filter: blur(12px);
+    }
+  }
+
+  @container subs-head scroll-state(stuck: top) {
+    th {
+      background-color: var(--pinned-background);
+      backdrop-filter: blur(12px);
+      box-shadow: inset 0 -1px 0 rgb(55 65 81);
+    }
+  }
+
+  /* Without scroll-state queries the pinned parts keep the background all the time. */
+  @supports not (container-type: scroll-state) {
+    .pinned,
+    .table-head th {
+      background-color: var(--pinned-background);
+      backdrop-filter: blur(12px);
+    }
   }
 </style>
