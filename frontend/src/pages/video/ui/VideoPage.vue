@@ -105,7 +105,7 @@
         }
         // Navigating would take the user off the overlay page. Replacing the entry keeps Back on the page
         // the first video was opened from.
-        if (isMini.value) playNextInMiniPlayer(next)
+        if (isMini.value) playNextInMiniPlayer(next, nextVideo.title)
         else router.replace(next)
       }
     }
