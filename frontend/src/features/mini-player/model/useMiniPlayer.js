@@ -1,5 +1,6 @@
 import { computed, onBeforeUnmount, onMounted, onScopeDispose, ref, shallowRef, watch } from 'vue'
 import { useRouter } from 'vue-router'
+import { rememberPageTitle, setBackRedirect } from '@/shared/lib/backNavigation'
 
 // The video keeps playing in a corner mini-player while a page whose route has meta.keepsVideo (Downloads)
 // is in view. The HTML spec pauses a <video> removed from the document, so keep-alive cannot do this:
@@ -72,10 +73,17 @@ export const useVideoLayer = scroller => {
     closeMiniPlayer()
   })
 
+  // The overlay page's Back label names the video Back returns to (the replace above), not the entry it replaces.
+  const removeBackRedirect = setBackRedirect(back => {
+    const playing = backgroundRoute.value
+    return playing && back === openedFromPath && playing.fullPath !== openedFromPath ? playing.fullPath : null
+  })
+
   onScopeDispose(() => {
     removeHistoryListener()
     removeBeforeGuard()
     removeAfterHook()
+    removeBackRedirect()
   })
 
   watch(
@@ -106,8 +114,13 @@ export const useMiniPlayer = () => {
     else router.push(playing.fullPath)
   }
 
-  // Autoplay on an overlay page: the mini-player moves on to the next video without leaving the page.
-  const playNext = location => (backgroundRoute.value = router.resolve(location))
+  // Autoplay on an overlay page: the mini-player moves on to the next video without leaving the page. That video's
+  // page has never been in view, so its title for the Back label comes with it.
+  const playNext = (location, title) => {
+    const next = router.resolve(location)
+    if (title) rememberPageTitle(next.fullPath, title)
+    backgroundRoute.value = next
+  }
 
   return { isMini, expand, close: closeMiniPlayer, playNext }
 }

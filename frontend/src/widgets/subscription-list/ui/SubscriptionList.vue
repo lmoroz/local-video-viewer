@@ -125,6 +125,24 @@
     folder: [byFolder, byTitle]
   }
 
+  // The text filter (`q` in lower case): the title and the folder match by substring. A playlist ID (or the URL that
+  // is the ID of a channel tab) matches only whole, as when pasted, and so does a URL of the playlist: its page, or a
+  // video watched inside it (list=): a few letters would match random IDs ("go" is in many of them).
+  const withoutSlash = s => s.replace(/\/+$/, '')
+  const listParam = q => {
+    try {
+      return new URL(q).searchParams.get('list')
+    } catch {
+      return null
+    }
+  }
+  const matchesText = (sub, q) => {
+    if ([sub.title, sub.parentDir].some(v => (v || '').toLowerCase().includes(q))) return true
+    const id = sub.playlistId.toLowerCase()
+    const query = withoutSlash(q)
+    return query === withoutSlash(id) || query === withoutSlash((sub.url || '').toLowerCase()) || listParam(q) === id
+  }
+
   const sortValue = (sub, key) => (key === 'checked' ? (sub.lastCheck ? Date.parse(sub.lastCheck.at) : null) : count(sub, key))
 
   const rows = computed(() => {
@@ -135,8 +153,7 @@
       if (filter.value === 'localOnly' && !(count(sub, 'localOnly') > 0)) return false
       if (filter.value === 'problems' && !needsAttention(sub)) return false
       if (filter.value === 'auto' && !sub.auto) return false
-      if (!q) return true
-      return [sub.title, sub.playlistId, sub.parentDir].some(v => (v || '').toLowerCase().includes(q))
+      return !q || matchesText(sub, q)
     })
     const key = sortKey.value
     return list.slice().sort((a, b) => {
@@ -226,6 +243,7 @@
             v-model="text"
             type="search"
             placeholder="Filter…"
+            title="Part of a title or folder, or a whole playlist ID or URL"
             class="w-48 px-3 py-1.5 text-sm text-white bg-gray-800 border border-gray-700 rounded-lg focus:outline-none focus:ring-2 focus:ring-blue-500 placeholder-gray-500" />
           <select
             v-model="filter"

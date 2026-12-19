@@ -31,9 +31,9 @@ div.wrapper {
     padding-bottom: var(--mini-player-reserve);
 }
 
-/* The corner mini-player (features/mini-player). While it shows, body has .mini-player-shown, and every
-   area that scrolls to the window bottom (div.wrapper, the Downloads sidebar) keeps --mini-player-reserve
-   of room at its end, so each control can be scrolled clear of the player. */
+/* The corner mini-player (features/mini-player). While it shows, body has .mini-player-shown: div.wrapper
+   keeps --mini-player-reserve of room at its end, so each control can be scrolled clear of the player, and
+   the Downloads sidebar, which reaches down to the window bottom, ends that much higher. */
 body {
     --mini-player-width: 20rem;
     --mini-player-inset: 1.5rem;

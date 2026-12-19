@@ -1,4 +1,4 @@
-import { computed, shallowRef, toValue, watch } from 'vue'
+import { computed, shallowReactive, shallowRef, toValue, watch } from 'vue'
 import { useRouter } from 'vue-router'
 
 // Back in the app: the header button, the mouse back button and Alt+← all go through goBack.
@@ -16,10 +16,23 @@ import { useRouter } from 'vue-router'
 const historyBack = () => window.history.state?.back ?? null
 
 // The document title of each page when it was left, by route full path: the playlist or video title for Back labels.
-const pageTitles = new Map()
+// Reactive, so a label shown while a title arrives (a video the mini-player moved on to) follows it.
+const pageTitles = shallowReactive(new Map())
 
 export function rememberPageTitle(fullPath, title) {
   pageTitles.set(fullPath, title)
+}
+
+// Where Back from the current entry really leads, when a feature replaces that entry on arrival: Back to the video
+// page an overlay page was opened from returns to the video playing in the mini-player (features/mini-player).
+// Called by the label's computed: a resolver that reads refs keeps the label in step with them.
+let backRedirect = null
+
+export function setBackRedirect(resolver) {
+  backRedirect = resolver
+  return () => {
+    if (backRedirect === resolver) backRedirect = null
+  }
 }
 
 const parentLocation = route => route.meta.parent?.(route) ?? null
@@ -73,7 +86,8 @@ export function useBackLabel(parentTitle) {
   return computed(() => {
     const { route, back } = state.value
     const parent = parentLocation(route)
-    const target = back ? router.resolve(back) : parent && router.resolve(parent)
+    const destination = back && (backRedirect?.(back) ?? back)
+    const target = destination ? router.resolve(destination) : parent && router.resolve(parent)
     if (!target) return ''
     const title = toValue(parentTitle)
     if (title && parent && samePage(target, router.resolve(parent))) return title

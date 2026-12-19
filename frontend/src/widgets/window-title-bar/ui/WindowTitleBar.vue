@@ -2,12 +2,14 @@
   import { useTemplateRef } from 'vue'
   import { Window } from '@wailsio/runtime'
   import { useWindowCaption } from '../lib/useWindowCaption'
+  import { resizeZones } from '../lib/resizeZones'
 
   const minimize = () => Window.Minimise()
   const toggleMaximize = () => Window.ToggleMaximise()
   const closeApp = () => Window.Close()
 
   const { isMaximised } = useWindowCaption(useTemplateRef('caption'))
+  const { edge, corner } = resizeZones()
 </script>
 
 <template>
@@ -52,6 +54,18 @@
       </button>
     </div>
   </div>
+
+  <!-- The right resize edge and the bottom-right corner (lib/resizeZones) lie over the pages' scrollbar, which
+       would take the press: these covers take it, so the runtime resizes there as on the other edges. A maximised
+       window has no resize edge and leaves the whole scrollbar to the pages. -->
+  <template v-if="!isMaximised">
+    <div
+      class="resize-cover"
+      :style="{ top: 'var(--title-bar-height)', bottom: 0, width: `${edge}px` }" />
+    <div
+      class="resize-cover"
+      :style="{ bottom: 0, width: `${corner.width}px`, height: `${corner.height}px` }" />
+  </template>
 </template>
 
 <style scoped>
@@ -130,5 +144,13 @@
   .close-btn:hover {
     background-color: #e81123;
     color: white;
+  }
+
+  /* Transparent; the cursor is body's, which the runtime sets over its resize zones. Below the title bar, above
+     the pages, their sticky headers and the corner mini-player. */
+  .resize-cover {
+    position: fixed;
+    right: 0;
+    z-index: 9998;
   }
 </style>
