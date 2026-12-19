@@ -15,5 +15,6 @@ export const viewOptions = useStorage('lvp-view-options', {
     playlistSort: 'default',
     videoGroup: 'none',
     searchSort: 'default',
-    searchGroup: 'none'
+    searchGroup: 'none',
+    playlistLayout: 'list'
 })

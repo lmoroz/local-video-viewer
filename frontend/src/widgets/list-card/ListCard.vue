@@ -14,6 +14,11 @@
     isPlaylist: {
       type: Boolean,
       default: false
+    },
+    // The number of the video in its playlist (playlist page grid).
+    position: {
+      type: Number,
+      default: null
     }
   })
   const title = computed(() => props.data.title || props.data.name)
@@ -72,6 +77,12 @@
           </div>
 
           <template v-else-if="!isPlaylist">
+            <div
+              v-if="position !== null"
+              class="badge badge--top-left font-mono">
+              {{ position }}
+            </div>
+
             <div
               v-if="progressPercentage > 0"
               class="progress-bar"
@@ -241,6 +252,10 @@
 
   .badge--bottom-right {
     @apply bottom-2 right-2;
+  }
+
+  .badge--top-left {
+    @apply top-2 left-2;
   }
 
   .progress-bar {

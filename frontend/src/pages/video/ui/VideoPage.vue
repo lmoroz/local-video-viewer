@@ -2,8 +2,9 @@
   import { ref, computed, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import api from '@/shared/api'
-  import { settings, videoProgress, sortingOptions } from '@/entities/settings/model/useSettings'
+  import { settings, videoProgress } from '@/entities/settings/model/useSettings'
   import { sortVideos } from '@/shared/lib/utils.js'
+  import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
 
   const props = defineProps({
     videoId: String,
@@ -31,7 +32,10 @@
   })
 
   // Playlist Logic
-  const playlistVideos = ref([])
+  const playlistVideos = ref([]) // in the order of the playlist folder
+  // The same per-playlist value as the playlist page: a change there or in the sidebar re-sorts the list live.
+  const sortBy = usePlaylistSort(() => props.playlistId)
+  const sortedVideos = computed(() => sortVideos(playlistVideos.value, sortBy.value))
   // Initialize autoPlay from settings
   const autoPlay = computed({
     get: () => settings.value.autoPlay,
@@ -40,8 +44,9 @@
   const isShuffled = ref(false)
   const shuffledVideos = ref([])
 
+  // What the sidebar shows is what autoplay follows.
   const displayVideos = computed(() => {
-    return isShuffled.value ? shuffledVideos.value : playlistVideos.value
+    return isShuffled.value ? shuffledVideos.value : sortedVideos.value
   })
 
   const currentVideoIndex = computed(() => {
@@ -51,9 +56,14 @@
   const handleShuffle = shuffledState => {
     isShuffled.value = shuffledState
     if (isShuffled.value) {
-      shuffledVideos.value = [...playlistVideos.value].sort(() => Math.random() - 0.5)
+      shuffledVideos.value = [...sortedVideos.value].sort(() => Math.random() - 0.5)
     }
   }
+
+  // Choosing a sort order (or opening another playlist) ends shuffle, so the chosen order is what plays next.
+  watch([sortBy, () => props.playlistId], () => {
+    isShuffled.value = false
+  })
 
   const handleVideoEnd = () => {
     const id = props.videoId
@@ -83,9 +93,7 @@
         }
       })
 
-      // Apply saved sort order
-      const sortBy = sortingOptions.value[props.playlistId] || 'default'
-      playlistVideos.value = sortVideos(mappedVideos, sortBy)
+      playlistVideos.value = mappedVideos
       playlistTitle.value = response.data.title || props.playlistId
 
       const found = playlistVideos.value.find(v => v.id === props.videoId || v.filename === props.videoId)
@@ -160,6 +168,7 @@
           :playlist-id="playlistId"
           :dir="dir"
           v-model:auto-play="autoPlay"
+          :shuffled="isShuffled"
           @shuffle="handleShuffle"
           class="max-height" />
       </div>
