@@ -18,6 +18,7 @@ import (
 	"github.com/lmoroz/local-video-viewer/internal/appdata"
 	"github.com/lmoroz/local-video-viewer/internal/desktop"
 	"github.com/lmoroz/local-video-viewer/internal/downloads"
+	"github.com/lmoroz/local-video-viewer/internal/favorites"
 	"github.com/lmoroz/local-video-viewer/internal/library"
 )
 
@@ -51,6 +52,10 @@ func main() {
 	emitter := desktop.NewStateEmitter(250*time.Millisecond, desktop.AppEmit)
 	manager := downloads.NewManager(store, slog.Default(), downloads.WithOnChange(emitter.Changed))
 	emitter.Attach(manager.State)
+	favs, err := favorites.OpenStore(filepath.Join(paths.DataDir, favorites.StoreFileName), slog.Default(), favorites.WithOnChange(desktop.EmitFavorites))
+	if err != nil {
+		log.Fatal(err)
+	}
 
 	var shutdownOnce sync.Once
 	shutdown := func() {
@@ -74,6 +79,7 @@ func main() {
 			application.NewService(&desktop.WindowService{}),
 			application.NewService(&desktop.DialogService{}),
 			application.NewService(desktop.NewDownloadService(manager)),
+			application.NewService(desktop.NewFavoritesService(favs)),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),
