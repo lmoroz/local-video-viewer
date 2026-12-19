@@ -25,6 +25,7 @@
     </div>
 
     <div class="window-controls">
+      <FavoritesIndicator />
       <DownloadsIndicator />
       <button
         class="control-btn minimize-btn"
