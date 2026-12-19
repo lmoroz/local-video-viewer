@@ -7,7 +7,7 @@
 </script>
 
 <template>
-  <div class="downloads-page min-h-screen">
+  <div class="downloads-page">
     <StickyHeader
       page-title="Downloads"
       page-descr="yt-dlp playlists kept up to date"
@@ -46,14 +46,15 @@
     --page-header-height: calc(3.75rem + 0.5rem + 1px);
   }
 
-  /* Below the sticky page header (its height + its mb-6 gap) and above the window bottom by the page's pb-6,
-     so the end of the page does not push it up. */
+  /* Below the sticky page header (its height + its mb-6 gap). A sticky box moves only inside its row, which ends
+     with the page, so the sidebar stays pinned only if the row reaches its bottom at every scroll position: it ends
+     where the page ends when scrolled to the bottom, the page's pb-6 above the window bottom and above the room
+     div.wrapper keeps for the corner mini-player while it shows (--mini-player-reserve). The page has no
+     min-height: scrolling past its content would carry the sidebar under the header. */
   .sidebar {
     --sidebar-top: calc(var(--page-header-height) + 1.5rem);
     top: var(--sidebar-top);
-    max-height: calc(100dvh - var(--title-bar-height) - var(--sidebar-top) - 1.5rem);
+    max-height: calc(100dvh - var(--title-bar-height) - var(--sidebar-top) - 1.5rem - var(--mini-player-reserve));
     scrollbar-width: thin;
-    /* Room to scroll the last settings above the corner mini-player while it shows. */
-    padding-bottom: var(--mini-player-reserve);
   }
 </style>
