@@ -92,9 +92,10 @@
           params: { videoId: videoKey(nextVideo), playlistId: props.playlistId },
           query: { dir: props.dir }
         }
-        // Navigating would take the user off the overlay page.
+        // Navigating would take the user off the overlay page. Replacing the entry keeps Back on the page
+        // the first video was opened from.
         if (isMini.value) playNextInMiniPlayer(next)
-        else router.push(next)
+        else router.replace(next)
       }
     }
   }

@@ -103,6 +103,7 @@
           params: { videoId: videoKey(video), playlistId: playlistId },
           query: { dir: dir }
         }"
+        replace
         class="flex gap-3 p-3 hover:bg-gray-700/50 transition-colors border-b border-gray-700/30 last:border-0 group"
         :class="{ 'bg-blue-900/20 border-l-2 border-l-blue-500': videoKey(video) === String(currentVideoId) }">
         <div class="w-24 aspect-video bg-gray-800 rounded overflow-hidden flex-shrink-0 relative">
