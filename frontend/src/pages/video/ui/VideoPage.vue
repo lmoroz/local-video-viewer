@@ -1,18 +1,29 @@
 <script setup>
-  import { ref, computed, watch } from 'vue'
+  import { ref, computed, shallowRef, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { useElementSize } from '@vueuse/core'
   import api from '@/shared/api'
   import { settings } from '@/entities/settings/model/useSettings'
   import { markWatched, videoKey } from '@/entities/video/model/progress'
-  import { sortVideos } from '@/shared/lib/utils.js'
+  import {
+    addBookmark,
+    bookmarksOf,
+    favoriteKey,
+    removeBookmark,
+    snapshotOf,
+    startFavorites,
+    updateBookmark
+  } from '@/entities/favorites/model/useFavorites'
+  import { formatTime, sortVideos } from '@/shared/lib/utils.js'
   import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
   import { useMiniPlayer } from '@/features/mini-player/model/useMiniPlayer'
 
   const props = defineProps({
     videoId: String,
     dir: String,
-    playlistId: String
+    playlistId: String,
+    // The `t` query, in seconds: where to start (a bookmark opened from Favorites).
+    startAt: String
   })
 
   const router = useRouter()
@@ -132,9 +143,69 @@
 
   // The window title names the page in view: the router resets it on every navigation, and in the
   // mini-player the overlay page is the one in view.
-  watch([() => videoData.value?.title, isMini], ([title, mini]) => {
-    if (title && !mini) document.title = title
-  }, { immediate: true })
+  const applyTitle = () => {
+    const title = videoData.value?.title
+    if (title && !isMini.value) document.title = title
+  }
+  watch([() => videoData.value?.title, isMini], applyTitle, { immediate: true })
+
+  // ?t= (a bookmark opened from Favorites): the player starts there instead of the saved position, or seeks when it
+  // already plays that video (the one in the mini-player). The query then leaves the history entry, so coming back
+  // to the entry later resumes from the saved position like any other video.
+  const startRequest = shallowRef(null)
+  watch(
+    () => [props.videoId, props.startAt],
+    ([videoId, t]) => {
+      if (t === undefined) return
+      const seconds = Number(t)
+      if (t !== '' && Number.isFinite(seconds) && seconds >= 0) startRequest.value = { videoId, seconds }
+      const route = router.currentRoute.value
+      if (route.name !== 'Video' || route.params.videoId !== videoId || route.query.t !== t) return
+      const query = { ...route.query }
+      delete query.t
+      // The router resets the title after every navigation, this one included.
+      router.replace({ path: route.path, query, hash: route.hash }).then(applyTitle)
+    },
+    { immediate: true }
+  )
+
+  // Favorites: the star (VideoInfo) and the timecode bookmarks of the video.
+  startFavorites()
+  const favorite = computed(() => favoriteKey(props.dir, props.playlistId, props.videoId))
+  const bookmarks = computed(() => bookmarksOf(favorite.value))
+  const editingBookmarkId = ref('')
+  // Another video: an unfinished note edit of the previous one is dropped.
+  watch(favorite, () => (editingBookmarkId.value = ''))
+
+  // The favorite is the video of this route (the route's ID, even when it names the file of a video with an ID).
+  const snapshot = () => ({
+    ...snapshotOf(videoData.value, { dir: props.dir, playlistId: props.playlistId, playlistTitle: playlistTitle.value }),
+    videoId: props.videoId
+  })
+  const starSnapshot = computed(() => (videoData.value ? snapshot() : null))
+
+  const chapterAt = seconds => [...chapters.value].reverse().find(c => c.start_time <= seconds)?.title ?? ''
+
+  // A new bookmark's note is the chapter title. Added with a button, the note opens for editing; from the keyboard,
+  // in fullscreen or with the panel out of sight (BookmarksSidebar) the player confirms it instead.
+  const confirmBookmark = seconds => videoPlayerRef.value?.showNotice(`Bookmark added at ${formatTime(seconds)}`)
+  let addedBookmark = null
+  const onAddBookmark = async ({ seconds = currentTime.value, fromKeyboard = false, fullscreen = false } = {}) => {
+    if (!videoData.value) return
+    try {
+      const bookmark = await addBookmark(snapshot(), seconds, chapterAt(seconds))
+      addedBookmark = bookmark
+      if (fromKeyboard || fullscreen) confirmBookmark(bookmark.seconds)
+      else editingBookmarkId.value = bookmark.id
+    } catch {
+      // logged by the store
+    }
+  }
+  const onBookmarkOutOfView = id => {
+    if (addedBookmark?.id === id) confirmBookmark(addedBookmark.seconds)
+  }
+  const onUpdateBookmark = (id, note) => updateBookmark(favorite.value, id, note).catch(() => {})
+  const onRemoveBookmark = id => removeBookmark(favorite.value, id).catch(() => {})
 </script>
 
 <template>
@@ -165,6 +236,8 @@
           :current-chapter-name="currentChapterName"
           :theatre="theatreMode"
           :mini="isMini"
+          :bookmarks="bookmarks"
+          :start-at="startRequest"
           :class="isMini ? 'mini-player' : theatreMode ? 'col-span-full' : 'max-height'"
           :style="theatreMode && !isMini ? { maxHeight: theatreMaxHeight } : null"
           @timeupdate="t => (currentTime = t)"
@@ -175,18 +248,44 @@
           @toggleChapters="chaptersVisible = !chaptersVisible"
           @toggleTheatre="theatreMode = !theatreMode"
           @expand="expandMiniPlayer"
-          @close="closeMiniPlayer" />
+          @close="closeMiniPlayer"
+          @add-bookmark="onAddBookmark" />
 
         <!-- Info Section (Below player) -->
         <VideoInfo
           v-if="videoData"
           :video-data="videoData"
-          :class="{ 'bg-black ms-7 max-lg:me-7': theatreMode }" />
+          :class="{ 'bg-black ms-7 max-lg:me-7': theatreMode }">
+          <template #actions>
+            <StarToggle
+              :snapshot="starSnapshot"
+              variant="pill" />
+            <button
+              type="button"
+              class="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-gray-800/80 border border-gray-600/60 text-sm text-gray-300 hover:text-white hover:bg-gray-700/90 transition-colors cursor-pointer whitespace-nowrap"
+              title="Add a bookmark at the current time (b)"
+              @click="onAddBookmark()">
+              <i class="bi bi-bookmark-plus" />
+              Bookmark
+            </button>
+          </template>
+        </VideoInfo>
       </div>
 
       <div
         class="flex flex-col gap-6"
         :class="theatreMode ? 'me-7 max-lg:ms-7' : 'lg:w-96'">
+        <!-- Bookmarks of this video (shown once it has one), above the chapters, which can be long: a new
+             bookmark's note opens for editing in view -->
+        <BookmarksSidebar
+          v-model:edit-id="editingBookmarkId"
+          :bookmarks="bookmarks"
+          @seek="onSeek"
+          @add="onAddBookmark()"
+          @update="onUpdateBookmark"
+          @remove="onRemoveBookmark"
+          @out-of-view="onBookmarkOutOfView" />
+
         <!-- Chapters Sidebar (Fixed Right) -->
         <ChaptersSidebar
           :chapters="chapters"

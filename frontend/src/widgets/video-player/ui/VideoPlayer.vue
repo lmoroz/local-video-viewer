@@ -31,6 +31,17 @@
     mini: {
       type: Boolean,
       default: false
+    },
+    // Timecode bookmarks of the video ({ id, seconds, note }): markers on the timeline.
+    bookmarks: {
+      type: Array,
+      default: () => []
+    },
+    // { videoId, seconds }: start that video there instead of the saved position (a bookmark opened from
+    // Favorites); a new object for the video already playing seeks it.
+    startAt: {
+      type: Object,
+      default: null
     }
   })
 
@@ -44,7 +55,8 @@
     'toggleChapters',
     'toggleTheatre',
     'expand',
-    'close'
+    'close',
+    'addBookmark'
   ])
 
   const CONTROLS_HIDE_DELAY = 3000
@@ -71,9 +83,21 @@
   const customSpeed = ref(1)
   const hoverTime = ref(null)
   const hoverPosition = ref(0)
+  // The bookmark marker under the pointer on the timeline: the tooltip shows its note, a click seeks to it.
+  const hoverBookmark = ref(null)
+  // A short message over the picture (a bookmark added from the keyboard or in fullscreen).
+  const notice = ref('')
   let controlsTimeout = null
   let clickTimeout = null
+  let noticeTimeout = null
   let lastClickToggle = 0
+  // The requested start (props.startAt) waiting for its video to load; the video whose duration is known (loaded),
+  // and whether its load started at a requested time.
+  let pendingStart = null
+  let loadedVideo = null
+  let startedAtRequest = false
+  // The route's video ID is the yt-dlp ID, else the file name (videoKey); an older link may name a file.
+  const isRequestFor = (request, video) => Boolean(request && video && (request.videoId === video.id || request.videoId === video.filename))
 
   // The wrapper holds the video and the custom controls, so both go fullscreen;
   // Wails turns HTML fullscreen into window fullscreen.
@@ -90,11 +114,20 @@
 
   const restoreVideoProgress = () => {
     const id = videoKey(props.videoData)
+    const newDuration = player.value.duration()
+    if (newDuration > 0) loadedVideo = props.videoData
+    // A requested start wins over the saved position, for the whole load (durationchange may come again).
+    if (newDuration > 0 && isRequestFor(pendingStart, props.videoData)) {
+      player.value.currentTime(Math.min(pendingStart.seconds, newDuration))
+      pendingStart = null
+      startedAtRequest = true
+      return
+    }
+    if (startedAtRequest) return
     const savedTime = videoProgress.value[id]
     if (savedTime) {
       console.log('%c[VideoPlayer] restoreVideoProgress', 'color: yellow', id, savedTime)
       const time = parseFloat(savedTime)
-      const newDuration = player.value.duration()
       // A watched video (the same rule as the "watched" mark on cards) starts from the beginning
       if (newDuration > 0 && !isWatchedAt(time, newDuration)) player.value.currentTime(time - 10)
     }
@@ -128,6 +161,8 @@
   const initPlayer = () => {
     if (!videoPlayer.value) return
 
+    loadedVideo = null
+    startedAtRequest = false
     const src = api.getFileUrl(props.videoData.path)
     // Dispose existing player if any (though usually we reuse or component is remounted)
     if (player.value) {
@@ -266,20 +301,56 @@
     if (!isNaN(rate) && rate > 0) setPlaybackRate(rate)
   }
 
+  // The pointer snaps to a bookmark marker this close, in pixels.
+  const BOOKMARK_SNAP_PX = 6
+
+  const bookmarkNear = (pos, width) => {
+    let nearest = null
+    let best = BOOKMARK_SNAP_PX
+    for (const bookmark of props.bookmarks) {
+      const distance = Math.abs(bookmark.seconds / duration.value - pos) * width
+      if (distance <= best) {
+        best = distance
+        nearest = bookmark
+      }
+    }
+    return nearest
+  }
+
   const onCustomSeek = e => {
     if (!player.value || !duration.value) return
     const rect = e.currentTarget.getBoundingClientRect()
     const pos = (e.clientX - rect.left) / rect.width
-    const time = pos * duration.value
-    player.value.currentTime(time)
+    const bookmark = bookmarkNear(pos, rect.width)
+    player.value.currentTime(bookmark ? bookmark.seconds : pos * duration.value)
   }
 
   const onProgressHover = e => {
     if (!duration.value) return
     const rect = e.currentTarget.getBoundingClientRect()
     const pos = (e.clientX - rect.left) / rect.width
-    hoverPosition.value = pos * 100
-    hoverTime.value = pos * duration.value
+    const bookmark = bookmarkNear(pos, rect.width)
+    hoverBookmark.value = bookmark
+    const time = bookmark ? bookmark.seconds : pos * duration.value
+    hoverPosition.value = (time / duration.value) * 100
+    hoverTime.value = time
+  }
+
+  const onProgressLeave = () => {
+    hoverTime.value = null
+    hoverBookmark.value = null
+  }
+
+  const showNotice = text => {
+    notice.value = text
+    clearTimeout(noticeTimeout)
+    noticeTimeout = setTimeout(() => (notice.value = ''), 1800)
+  }
+
+  // The page adds the bookmark; from the keyboard or in fullscreen it does not open the note for editing.
+  const requestBookmark = fromKeyboard => {
+    if (!player.value) return
+    emit('addBookmark', { seconds: player.value.currentTime(), fromKeyboard, fullscreen: isFullscreen.value })
   }
 
   // The controls (and the cursor with them) hide after CONTROLS_HIDE_DELAY of
@@ -324,7 +395,8 @@
     KeyM: toggleMute,
     KeyF: toggleFullscreen,
     F11: toggleFullscreen,
-    KeyT: () => emit('toggleTheatre')
+    KeyT: () => emit('toggleTheatre'),
+    KeyB: () => requestBookmark(true)
   }
   const repeatableHotkeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyJ', 'KeyL'])
   // Input injected without a scan code (SendKeys, some remapping tools) has an
@@ -373,8 +445,22 @@
     }
   }
 
-  // Expose seekTo for parent if needed (e.g. from chapters sidebar)
-  defineExpose({ seekTo })
+  // Expose seekTo for parent if needed (e.g. from chapters sidebar); showNotice confirms an added bookmark
+  defineExpose({ seekTo, showNotice })
+
+  // A requested start: the video already loaded seeks now, any other waits for its load (restoreVideoProgress).
+  watch(
+    () => props.startAt,
+    request => {
+      if (!request) return
+      if (player.value && loadedVideo === props.videoData && isRequestFor(request, loadedVideo)) {
+        pendingStart = null
+        startedAtRequest = true
+        seekTo(Math.min(request.seconds, duration.value || request.seconds))
+      } else pendingStart = request
+    },
+    { immediate: true }
+  )
 
   watch(isFullscreen, value => emit('fullscreenchange', value))
 
@@ -385,6 +471,7 @@
       if (!mini) return
       showSpeedMenu.value = false
       hoverTime.value = null
+      hoverBookmark.value = null
       isPointerIdle.value = false
       clearTimeout(clickTimeout)
       clickTimeout = null
@@ -410,6 +497,7 @@
     }
     clearTimeout(controlsTimeout)
     clearTimeout(clickTimeout)
+    clearTimeout(noticeTimeout)
   })
 </script>
 
@@ -470,6 +558,14 @@
         </div>
       </div>
 
+      <!-- Confirmation of an action without other visible feedback (a bookmark added from the keyboard) -->
+      <div
+        v-if="notice && !mini"
+        class="absolute top-4 left-1/2 -translate-x-1/2 z-30 pointer-events-none flex items-center gap-2 rounded-full bg-black/80 px-4 py-1.5 text-sm text-white shadow-lg">
+        <i class="bi bi-bookmark-check-fill text-amber-400" />
+        {{ notice }}
+      </div>
+
       <!-- Custom Controls Overlay -->
       <div
         v-if="!mini"
@@ -482,7 +578,7 @@
           class="relative h-1 hover:h-2 transition-all bg-gray-600 rounded cursor-pointer group/progress mb-2"
           @click="onCustomSeek"
           @mousemove="onProgressHover"
-          @mouseleave="hoverTime = null">
+          @mouseleave="onProgressLeave">
           <!-- Progress -->
           <div
             class="absolute top-0 left-0 bottom-0 bg-red-800 rounded transition-all"
@@ -500,15 +596,31 @@
               v-if="chapter.start_time > 0" />
           </template>
 
+          <!-- Bookmark markers: amber and taller than the bar, chapters are white lines -->
+          <div
+            v-for="bookmark in duration > 0 ? bookmarks : []"
+            :key="bookmark.id"
+            class="bookmark-marker"
+            :class="{ 'is-hovered': hoverBookmark?.id === bookmark.id }"
+            :style="{ left: Math.min(100, (bookmark.seconds / duration) * 100) + '%' }" />
+
           <!-- Hover Tooltip -->
           <div
             v-if="hoverTime !== null"
-            class="absolute bottom-full mb-2 -translate-x-1/2 bg-black/90 text-white text-s px-2 py-1 rounded pointer-events-none z-20"
+            class="absolute bottom-full mb-2 bg-black/90 text-white text-s px-2 py-1 rounded pointer-events-none z-20"
+            :class="hoverPosition < 15 ? '-translate-x-3' : hoverPosition > 85 ? '-translate-x-[calc(100%-0.75rem)]' : '-translate-x-1/2'"
             :style="{ left: hoverPosition + '%' }">
+            <div
+              v-if="hoverBookmark"
+              class="flex items-start gap-1.5 text-amber-300 w-max max-w-64 mb-0.5">
+              <i class="bi bi-bookmark-fill shrink-0" />
+              <span class="line-clamp-3 break-words">{{ hoverBookmark.note || 'Bookmark' }}</span>
+            </div>
             <div class="font-mono">{{ formatTime(hoverTime) }}</div>
             <div
               v-if="getChapterAtTime(hoverTime)"
-              class="text-gray-400 max-w-[150px]">
+              class="text-gray-400"
+              :class="hoverBookmark ? 'max-w-64' : 'max-w-[150px]'">
               {{ getChapterAtTime(hoverTime).title }}
             </div>
           </div>
@@ -569,6 +681,16 @@
 
           <!-- Right Controls -->
           <div class="flex items-center gap-4">
+            <!-- Bookmark at the current time -->
+            <button
+              type="button"
+              @click="requestBookmark(false)"
+              class="hover:text-amber-300 transition-colors"
+              title="Add a bookmark (b)"
+              aria-label="Add a bookmark">
+              <i class="bi bi-bookmark-plus text-xl" />
+            </button>
+
             <!-- Speed Control -->
             <div class="relative">
               <button
@@ -658,6 +780,25 @@
   .pointer-idle,
   .pointer-idle * {
     cursor: none;
+  }
+
+  .bookmark-marker {
+    position: absolute;
+    top: -4px;
+    bottom: -4px;
+    width: 4px;
+    translate: -50% 0;
+    border-radius: 9999px;
+    background: #fbbf24;
+    box-shadow: 0 0 0 1px rgb(0 0 0 / 0.6);
+    z-index: 15;
+    pointer-events: none;
+    transition: transform 0.15s;
+  }
+
+  .bookmark-marker.is-hovered {
+    background: #fde68a;
+    transform: scaleY(1.35);
   }
 
   .mini-btn {
