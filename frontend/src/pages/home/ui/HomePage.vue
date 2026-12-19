@@ -222,6 +222,8 @@
     if (query.trim()) {
       currentTab.value = TABS.SEARCH
       performSearch(query, currentPath.value)
+      // In the URL, so Back from a video returns to these results and its label names them.
+      router.replace({ query: { ...route.query, tab: TABS.SEARCH, q: query } })
     }
   }
 
@@ -249,23 +251,21 @@
     }
   }
 
-  // Watch for route query changes (e.g. Browser Back/Forward)
-  watch(
-    () => route.query.tab,
-    newTab => {
-      if (newTab && Object.values(TABS).includes(newTab)) {
-        if (currentTab.value !== newTab) {
-          currentTab.value = newTab
-          // Trigger data load if needed
-          if (newTab === TABS.VIDEOS && allVideos.value.length === 0) loadAllVideos(currentPath.value)
-          if (newTab === TABS.SEARCH && searchQuery.value) performSearch(searchQuery.value, currentPath.value)
-        }
-      } else if (!newTab && currentTab.value !== TABS.PLAYLISTS) {
-        // Default to Playlists if no tab param
-        currentTab.value = TABS.PLAYLISTS
-      }
+  // The tab and the search query live in the URL (Back/Forward, the header search). The page is kept alive, so the
+  // routes of other pages are skipped: they would flip the tab while the page fades out.
+  watch([() => route.name, () => route.query.tab, () => route.query.q], () => {
+    if (route.name !== 'Home') return
+    const tab = Object.values(TABS).includes(route.query.tab) ? route.query.tab : TABS.PLAYLISTS
+    const query = route.query.q
+    if (tab === TABS.SEARCH && query && query !== searchQuery.value) {
+      searchQuery.value = query
+      performSearch(query, currentPath.value)
     }
-  )
+    if (tab !== currentTab.value) {
+      currentTab.value = tab
+      if (tab === TABS.VIDEOS && allVideos.value.length === 0) loadAllVideos(currentPath.value)
+    }
+  })
 
   watch(
     () => currentPath.value,
@@ -305,17 +305,6 @@
     // Attempt scroll restoration after data load
     restoreScroll()
   })
-
-  // Watch for search query changes in URL
-  watch(
-    () => route.query.q,
-    newQuery => {
-      if (newQuery && currentTab.value === TABS.SEARCH) {
-        searchQuery.value = newQuery
-        performSearch(newQuery, currentPath.value)
-      }
-    }
-  )
 </script>
 
 <template>
