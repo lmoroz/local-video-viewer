@@ -26,6 +26,12 @@
         <i class="bi bi-calendar" />
         {{ formatDate(videoData.upload_date) }}
       </span>
+      <!-- Page actions on the video (favorites) -->
+      <div
+        v-if="$slots.actions"
+        class="ms-auto flex flex-wrap items-center justify-end gap-2">
+        <slot name="actions" />
+      </div>
     </div>
     <div
       class="prose prose-invert max-w-none text-gray-300"

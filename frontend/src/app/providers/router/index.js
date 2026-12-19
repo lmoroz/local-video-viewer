@@ -34,7 +34,9 @@ const routes = [
     props: route => ({
       videoId: route.params.videoId,
       playlistId: route.params.playlistId,
-      dir: route.query.dir
+      dir: route.query.dir,
+      // ?t=<seconds>: start there (a bookmark opened from Favorites); the page then drops it from the URL.
+      startAt: route.query.t
     }),
     meta: {
       label: (route, title) => title || 'Video',
@@ -49,6 +51,16 @@ const routes = [
       // Opened from a video page, the video keeps playing in the corner mini-player (features/mini-player).
       keepsVideo: true,
       label: () => 'Downloads',
+      parent: () => ({ name: 'Home' })
+    }
+  },
+  {
+    path: '/favorites',
+    name: 'Favorites',
+    component: () => import('@/pages/favorites/ui/FavoritesPage.vue'),
+    meta: {
+      keepsVideo: true,
+      label: () => 'Favorites',
       parent: () => ({ name: 'Home' })
     }
   }
