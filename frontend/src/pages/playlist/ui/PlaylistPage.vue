@@ -106,7 +106,8 @@
       :dir="props.dir"
       :page-descr="dir || '/'" />
 
-    <div class="max-w-7xl mx-auto p-8 pt-6">
+    <!-- pb-24: the end of the list scrolls clear of the fixed Clear-cache button (the row stars sit on the right) -->
+    <div class="max-w-7xl mx-auto p-8 pt-6 pb-24">
       <div
         v-if="loading"
         class="text-center py-12">
@@ -175,6 +176,7 @@
               :key="video.originalIndex"
               :data="video"
               :position="video.originalIndex + 1"
+              :playlist-title="playlistTitle"
               :to="videoRoute(video)" />
           </div>
         </div>
@@ -230,6 +232,15 @@
                     {{ formatDate(video.upload_date) }}
                   </span>
                 </div>
+              </div>
+
+              <div class="flex-shrink-0 flex items-center pe-3">
+                <StarToggle
+                  :video="video"
+                  :dir="props.dir"
+                  :playlist-id="props.id"
+                  :playlist-title="playlistTitle"
+                  reveal />
               </div>
             </router-link>
           </div>

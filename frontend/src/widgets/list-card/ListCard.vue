@@ -18,6 +18,11 @@
     position: {
       type: Number,
       default: null
+    },
+    // The title of the video's playlist, kept with a favorite; video cards of the Home tabs carry it as playlistName.
+    playlistTitle: {
+      type: String,
+      default: ''
     }
   })
   const title = computed(() => props.data.title || props.data.name)
@@ -25,6 +30,8 @@
     const path = props.isPlaylist ? props.data.cover : props.data.thumbnail
     return path ? api.getFileUrl(path) : null
   })
+  // A video card stars the video page it opens.
+  const starTarget = computed(() => (!props.isPlaylist && props.to?.name === 'Video' ? props.to : null))
 </script>
 
 <template>
@@ -77,6 +84,16 @@
             </div>
 
             <VideoProgress :video="data" />
+
+            <StarToggle
+              v-if="starTarget"
+              :video="data"
+              :dir="starTarget.query?.dir"
+              :playlist-id="starTarget.params.playlistId"
+              :playlist-title="playlistTitle"
+              variant="overlay"
+              reveal
+              class="card__star" />
 
             <div class="badge badge--bottom-right font-mono">
               {{ formatDuration(data.duration) }}
@@ -246,5 +263,11 @@
 
   .badge--top-left {
     @apply top-2 left-2;
+  }
+
+  /* Bottom left, clear of the progress bar; the duration is bottom right, the watched mark top right. */
+  .card__star {
+    @apply absolute bottom-3 left-2;
+    z-index: 20;
   }
 </style>
