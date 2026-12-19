@@ -26,7 +26,9 @@ const routes = [
   {
     path: '/downloads',
     name: 'Downloads',
-    component: () => import('@/pages/downloads/ui/DownloadsPage.vue')
+    component: () => import('@/pages/downloads/ui/DownloadsPage.vue'),
+    // Opened from a video page, the video keeps playing in the corner mini-player (features/mini-player).
+    meta: { keepsVideo: true }
   }
 ]
 
