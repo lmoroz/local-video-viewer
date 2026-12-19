@@ -1,5 +1,6 @@
 <script setup>
-  import { ref, onUnmounted, watch, nextTick } from 'vue'
+  import { ref, computed, onUnmounted, watch, nextTick } from 'vue'
+  import { useEventListener, useFullscreen } from '@vueuse/core'
   import videojs from 'video.js'
   import 'video.js/dist/video-js.css'
   import api from '@/shared/api'
@@ -21,22 +22,42 @@
     }
   })
 
-  const emit = defineEmits(['timeupdate', 'durationchange', 'ended', 'play', 'pause', 'fullscreenchange', 'toggleChapters'])
+  const emit = defineEmits(['timeupdate', 'durationchange', 'ended', 'play', 'pause', 'fullscreenchange', 'toggleChapters', 'toggleTheatre'])
 
+  const CONTROLS_HIDE_DELAY = 3000
+  // A click on the picture waits this long for a second click, so that a
+  // double-click toggles fullscreen without a stray play/pause.
+  const CLICK_DELAY = 200
+  const VOLUME_STEP = 0.05
+  const SEEK_SHORT = 5
+  const SEEK_LONG = 10
+
+  const playerRoot = ref(null)
   const videoPlayer = ref(null)
   const player = ref(null)
   const isPlaying = ref(false)
   const currentTime = ref(0)
   const duration = ref(0)
   const volume = ref(1)
-  const isFullscreen = ref(false)
+  const isMuted = ref(false)
   const showControls = ref(false)
+  const isPointerIdle = ref(false)
+  const isOverControls = ref(false)
   const playbackRate = ref(1)
   const showSpeedMenu = ref(false)
   const customSpeed = ref(1)
   const hoverTime = ref(null)
   const hoverPosition = ref(0)
   let controlsTimeout = null
+  let clickTimeout = null
+  let lastClickToggle = 0
+
+  // The wrapper holds the video and the custom controls, so both go fullscreen;
+  // Wails turns HTML fullscreen into window fullscreen.
+  const { isFullscreen, toggle: toggleFullscreenState } = useFullscreen(playerRoot)
+
+  const controlsVisible = computed(() => showControls.value || !isPlaying.value || showSpeedMenu.value)
+  const shownVolume = computed(() => (isMuted.value ? 0 : volume.value))
 
   const restoreVideoProgress = () => {
     const id = props.videoData.id || props.videoData.filename
@@ -59,7 +80,9 @@
   const playerOnVolumeChange = () => {
     const vol = player.value.volume()
     volume.value = vol
+    isMuted.value = player.value.muted()
     settings.value.volume = vol
+    settings.value.muted = isMuted.value
   }
   const playerOnRatechange = () => (playbackRate.value = player.value.playbackRate())
   const playerOnTimeupdate = () => {
@@ -112,10 +135,13 @@
         volume.value = player.value.volume()
         settings.value.volume = volume.value
       }
+      player.value.muted(Boolean(settings.value.muted))
+      isMuted.value = player.value.muted()
 
       // Event Listeners
       player.value.on('play', () => {
         isPlaying.value = true
+        scheduleControlsHide()
         emit('play')
       })
 
@@ -130,10 +156,6 @@
       player.value.on('volumechange', playerOnVolumeChange)
       player.value.on('ratechange', playerOnRatechange)
       player.value.on('timeupdate', playerOnTimeupdate)
-      player.value.on('fullscreenchange', () => {
-        isFullscreen.value = player.value.isFullscreen()
-        emit('fullscreenchange', isFullscreen.value)
-      })
     }
   }
 
@@ -144,16 +166,61 @@
     }
   }
 
-  const toggleFullscreen = () => {
-    if (player.value) {
-      if (player.value.isFullscreen()) player.value.exitFullscreen()
-      else player.value.requestFullscreen()
+  const toggleFullscreen = () => toggleFullscreenState().catch(err => console.warn('[VideoPlayer] fullscreen failed', err))
+
+  // A single click on the picture plays/pauses after CLICK_DELAY; a double-click
+  // cancels it and toggles fullscreen. A double-click slower than CLICK_DELAY
+  // (Windows accepts up to 500 ms by default) undoes the first click's toggle.
+  const onPictureClick = e => {
+    if (e.detail > 1) return
+    clearTimeout(clickTimeout)
+    clickTimeout = setTimeout(() => {
+      clickTimeout = null
+      lastClickToggle = performance.now()
+      togglePlay()
+    }, CLICK_DELAY)
+  }
+
+  const onPictureDblclick = () => {
+    if (clickTimeout) {
+      clearTimeout(clickTimeout)
+      clickTimeout = null
+    } else if (performance.now() - lastClickToggle < 1000) togglePlay()
+    toggleFullscreen()
+  }
+
+  // Volume and mute are separate, as in the media element: unmuting returns to
+  // the volume set before. Both persist in settings.
+  const setVolume = (value, unmute = true) => {
+    if (!player.value) return
+    const vol = Math.min(1, Math.max(0, Math.round(value * 100) / 100))
+    player.value.volume(vol)
+    if (unmute && vol > 0) player.value.muted(false)
+  }
+
+  const changeVolume = delta => setVolume(volume.value + delta, delta > 0)
+
+  const toggleMute = () => {
+    if (!player.value) return
+    if (shownVolume.value > 0) player.value.muted(true)
+    else {
+      player.value.muted(false)
+      if (player.value.volume() === 0) player.value.volume(1)
     }
   }
 
-  const onVolumeChange = e => {
-    const val = parseFloat(e.target.value)
-    if (player.value) player.value.volume(val)
+  const onVolumeChange = e => setVolume(parseFloat(e.target.value))
+
+  // One wheel event per notch; a non-passive listener, so the page does not scroll.
+  const onVolumeWheel = e => {
+    if (!e.deltaY) return
+    e.preventDefault()
+    changeVolume(e.deltaY < 0 ? VOLUME_STEP : -VOLUME_STEP)
+  }
+
+  const seekBy = delta => {
+    if (!player.value || !duration.value) return
+    player.value.currentTime(Math.min(Math.max(player.value.currentTime() + delta, 0), duration.value))
   }
 
   const setPlaybackRate = rate => {
@@ -184,13 +251,84 @@
     hoverTime.value = pos * duration.value
   }
 
+  // The controls (and the cursor with them) hide after CONTROLS_HIDE_DELAY of
+  // playback without mouse movement, unless the pointer rests on the controls
+  // or the speed menu is open.
+  const scheduleControlsHide = () => {
+    clearTimeout(controlsTimeout)
+    controlsTimeout = setTimeout(() => {
+      if (!isPlaying.value || isOverControls.value || showSpeedMenu.value) return
+      showControls.value = false
+      isPointerIdle.value = true
+    }, CONTROLS_HIDE_DELAY)
+  }
+
   const handleMouseMove = () => {
     showControls.value = true
-    if (controlsTimeout) clearTimeout(controlsTimeout)
-    controlsTimeout = setTimeout(() => {
-      if (isPlaying.value) showControls.value = false
-    }, 3000)
+    isPointerIdle.value = false
+    scheduleControlsHide()
   }
+
+  const handleMouseLeave = () => {
+    clearTimeout(controlsTimeout)
+    showControls.value = false
+  }
+
+  // A shortcut shows the controls but leaves an idle cursor hidden.
+  const revealControls = () => {
+    showControls.value = true
+    scheduleControlsHide()
+  }
+
+  // YouTube shortcuts, by physical key (e.code), so they work in any keyboard layout.
+  const hotkeys = {
+    Space: togglePlay,
+    KeyK: togglePlay,
+    ArrowLeft: () => seekBy(-SEEK_SHORT),
+    ArrowRight: () => seekBy(SEEK_SHORT),
+    KeyJ: () => seekBy(-SEEK_LONG),
+    KeyL: () => seekBy(SEEK_LONG),
+    ArrowUp: () => changeVolume(VOLUME_STEP),
+    ArrowDown: () => changeVolume(-VOLUME_STEP),
+    KeyM: toggleMute,
+    KeyF: toggleFullscreen,
+    F11: toggleFullscreen,
+    KeyT: () => emit('toggleTheatre')
+  }
+  const repeatableHotkeys = new Set(['ArrowLeft', 'ArrowRight', 'ArrowUp', 'ArrowDown', 'KeyJ', 'KeyL'])
+  // Input injected without a scan code (SendKeys, some remapping tools) has an
+  // empty e.code; fall back to e.key.
+  const codeFromKey = key => {
+    if (key === ' ') return 'Space'
+    if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`
+    return key
+  }
+  // Focus on a range, checkbox or button does not block shortcuts: after a
+  // click on the volume slider or the Auto-play box, arrows still seek.
+  const nonTypingInputs = new Set(['button', 'checkbox', 'color', 'file', 'image', 'radio', 'range', 'reset', 'submit'])
+
+  const isTypingTarget = el => {
+    if (!(el instanceof HTMLElement)) return false
+    if (el.isContentEditable) return true
+    if (el instanceof HTMLInputElement) return !nonTypingInputs.has(el.type)
+    return el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement
+  }
+
+  // Ctrl/Alt/Meta combinations are left to the app and the system.
+  // preventDefault stops Space and the arrows from scrolling the page and
+  // Space from also clicking a focused button.
+  const onKeydown = e => {
+    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !player.value) return
+    const code = e.code || codeFromKey(e.key)
+    const action = hotkeys[code]
+    if (!action || isTypingTarget(e.target)) return
+    e.preventDefault()
+    if (e.repeat && !repeatableHotkeys.has(code)) return
+    action()
+    revealControls()
+  }
+
+  useEventListener(window, 'keydown', onKeydown)
 
   const getChapterAtTime = time => {
     if (!props.chapters.length) return null
@@ -206,6 +344,8 @@
 
   // Expose seekTo for parent if needed (e.g. from chapters sidebar)
   defineExpose({ seekTo })
+
+  watch(isFullscreen, value => emit('fullscreenchange', value))
 
   watch(
     () => props.videoData,
@@ -223,15 +363,18 @@
     if (player.value) {
       player.value.dispose()
     }
-    if (controlsTimeout) clearTimeout(controlsTimeout)
+    clearTimeout(controlsTimeout)
+    clearTimeout(clickTimeout)
   })
 </script>
 
 <template>
   <div
-    class="chapters relative aspect-video w-full border border-gray-800 rounded-xl overflow-hidden"
+    ref="playerRoot"
+    class="chapters relative aspect-video w-full overflow-hidden bg-black"
+    :class="[isFullscreen ? 'is-fullscreen' : 'border border-gray-800 rounded-xl', { 'pointer-idle': isPointerIdle }]"
     @mousemove="handleMouseMove"
-    @mouseleave="showControls = false">
+    @mouseleave="handleMouseLeave">
     <div class="absolute inset-0 rounded-lg">
       <video
         ref="videoPlayer"
@@ -239,12 +382,15 @@
         :poster="api.getFileUrl(videoData.thumbnail)"
         preload="auto"
         autoplay
-        @click="togglePlay" />
+        @click="onPictureClick"
+        @dblclick="onPictureDblclick" />
 
       <!-- Custom Controls Overlay -->
       <div
         class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/90 to-transparent px-4 py-4 transition-opacity duration-300 flex flex-col gap-2"
-        :class="{ 'opacity-0': !showControls && isPlaying, 'opacity-100': showControls || !isPlaying }">
+        :class="{ 'opacity-0': !controlsVisible, 'opacity-100': controlsVisible }"
+        @mouseenter="isOverControls = true"
+        @mouseleave="isOverControls = false">
         <!-- Custom Progress Bar -->
         <div
           class="relative h-1 hover:h-2 transition-all bg-gray-600 rounded cursor-pointer group/progress mb-2"
@@ -288,7 +434,8 @@
             <!-- Play/Pause -->
             <button
               @click="togglePlay"
-              class="hover:text-blue-400 transition-colors">
+              class="hover:text-blue-400 transition-colors"
+              :title="isPlaying ? 'Pause (k)' : 'Play (k)'">
               <i
                 v-if="!isPlaying"
                 class="bi bi-play-fill text-3xl" />
@@ -298,12 +445,15 @@
             </button>
 
             <!-- Volume -->
-            <div class="flex items-center gap-2 group/vol">
+            <div
+              class="flex items-center gap-2 group/vol"
+              @wheel="onVolumeWheel">
               <button
-                @click="volume === 0 ? player.volume(1) : player.volume(0)"
-                class="hover:text-blue-400 transition-colors">
+                @click="toggleMute"
+                class="hover:text-blue-400 transition-colors"
+                :title="shownVolume === 0 ? 'Unmute (m)' : 'Mute (m)'">
                 <i
-                  v-if="volume === 0"
+                  v-if="shownVolume === 0"
                   class="bi bi-volume-mute text-xl" />
                 <i
                   v-else
@@ -314,7 +464,7 @@
                 min="0"
                 max="1"
                 step="0.05"
-                :value="volume"
+                :value="shownVolume"
                 @input="onVolumeChange"
                 class="w-0 overflow-hidden group-hover/vol:w-24 transition-all duration-300 h-1 bg-gray-600 rounded-lg appearance-none cursor-pointer accent-blue-500" />
             </div>
@@ -376,7 +526,8 @@
             </div>
             <button
               @click="toggleFullscreen"
-              class="hover:text-blue-400 transition-colors">
+              class="hover:text-blue-400 transition-colors"
+              :title="isFullscreen ? 'Exit full screen (f)' : 'Full screen (f)'">
               <i
                 v-if="!isFullscreen"
                 class="bi bi-fullscreen text-xl" />
@@ -403,5 +554,14 @@
 
   .video-js :deep(.vjs-big-play-button) {
     display: none;
+  }
+
+  .is-fullscreen .video-js {
+    border-radius: 0;
+  }
+
+  .pointer-idle,
+  .pointer-idle * {
+    cursor: none;
   }
 </style>
