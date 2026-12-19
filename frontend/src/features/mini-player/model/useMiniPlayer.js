@@ -16,6 +16,9 @@ const videoSlotMounted = ref(false)
 
 const isVideoRoute = route => route?.name === 'Video'
 
+// The video route playing in the mini-player, or null (Favorites marks that video and opens it as it plays).
+export const miniPlayerRoute = computed(() => backgroundRoute.value)
+
 export const closeMiniPlayer = () => {
   backgroundRoute.value = null
   openedFromPath = null
@@ -37,12 +40,18 @@ export const useVideoLayer = scroller => {
   const { layerRoute, isMini } = useLayerState(router)
   let videoScrollTop = 0
 
+  // Back/Forward: the history fires popstate before the router resolves the navigation.
+  let historyNavigation = false
+  const removeHistoryListener = router.options.history.listen(() => (historyNavigation = true))
+
   // Before the navigation, while the scroller still shows the video page.
   const removeBeforeGuard = router.beforeEach((to, from) => {
     if (isVideoRoute(from) && to.meta.keepsVideo) videoScrollTop = scroller.value?.scrollTop ?? 0
   })
 
   const removeAfterHook = router.afterEach((to, from, failure) => {
+    const isHistoryNavigation = historyNavigation
+    historyNavigation = false
     if (failure) return
     if (to.meta.keepsVideo) {
       // From another overlay page the kept video stays as it is.
@@ -54,15 +63,17 @@ export const useVideoLayer = scroller => {
     }
     if (isVideoRoute(to)) {
       // The kept route stays until the video page's slot is in view (useVideoPageSlot), so the mini-player
-      // keeps playing while the overlay page fades out.
+      // keeps playing while the overlay page fades out. Only Back/Forward to the entry the overlay page was
+      // opened from means "back to the video": a link to that video (Favorites) opens it.
       const playing = backgroundRoute.value
-      if (playing && to.fullPath === openedFromPath && playing.fullPath !== openedFromPath) router.replace(playing.fullPath)
+      if (isHistoryNavigation && playing && to.fullPath === openedFromPath && playing.fullPath !== openedFromPath) router.replace(playing.fullPath)
       return
     }
     closeMiniPlayer()
   })
 
   onScopeDispose(() => {
+    removeHistoryListener()
     removeBeforeGuard()
     removeAfterHook()
   })
