@@ -75,6 +75,9 @@ export const useVideoLayer = scroller => {
     { flush: 'post' }
   )
 
+  // Sets --mini-player-reserve (app styles): the scrolling areas keep room for the player at their end.
+  watch(isMini, mini => document.body.classList.toggle('mini-player-shown', mini), { immediate: true })
+
   return { layerRoute, isMini }
 }
 

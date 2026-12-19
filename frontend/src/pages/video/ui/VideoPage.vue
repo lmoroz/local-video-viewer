@@ -230,13 +230,14 @@
     overflow: hidden;
   }
 
-  /* Below the title bar (z-index 9999), above the pages' sticky headers (z-50). */
+  /* Below the title bar (z-index 9999), above the pages' sticky headers (z-50). The size is shared with
+     --mini-player-reserve (app styles). */
   .mini-player {
     position: fixed;
-    right: 1.5rem;
-    bottom: 1.5rem;
+    right: var(--mini-player-inset);
+    bottom: var(--mini-player-inset);
     z-index: 60;
-    width: 20rem;
+    width: var(--mini-player-width);
     visibility: visible;
     box-shadow:
       0 10px 30px rgb(0 0 0 / 0.6),

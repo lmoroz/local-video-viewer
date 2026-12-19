@@ -66,4 +66,19 @@ div.wrapper {
     top: var(--title-bar-height);
     height: calc(100dvh - var(--title-bar-height));
     width: 100vw;
+    padding-bottom: var(--mini-player-reserve);
+}
+
+/* The corner mini-player (features/mini-player). While it shows, body has .mini-player-shown, and every
+   area that scrolls to the window bottom (div.wrapper, the Downloads sidebar) keeps --mini-player-reserve
+   of room at its end, so each control can be scrolled clear of the player. */
+body {
+    --mini-player-width: 20rem;
+    --mini-player-inset: 1.5rem;
+    --mini-player-reserve: 0px;
+}
+
+body.mini-player-shown {
+    /* The 16:9 player, the inset below it and as much again above it. */
+    --mini-player-reserve: calc(var(--mini-player-width) * 9 / 16 + 2 * var(--mini-player-inset));
 }
