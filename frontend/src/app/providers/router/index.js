@@ -1,5 +1,6 @@
 import { createRouter, createWebHashHistory } from 'vue-router'
 import { installBackShortcuts, rememberPageTitle } from '@/shared/lib/backNavigation'
+import { installScrollRestoration } from '@/shared/lib/scrollRestoration'
 
 // meta.label names the page in the Back button; meta.parent is where Back goes when no page is behind
 // (see shared/lib/backNavigation.js).
@@ -55,22 +56,12 @@ const routes = [
 
 const router = createRouter({
   history: createWebHashHistory(),
-  routes,
-  scrollBehavior(to, from, savedPosition) {
-    if (to.hash) {
-      return {
-        el: to.hash,
-        behavior: 'smooth',
-      }
-    } else if (savedPosition) {
-      return savedPosition
-    } else {
-      return { top: 0 }
-    }
-  }
+  // No scrollBehavior: the pages scroll inside div.wrapper (shared/lib/scrollRestoration.js).
+  routes
 })
 
 installBackShortcuts(router)
+installScrollRestoration(router)
 
 // Получаем исходный title из index.html
 const DEFAULT_TITLE = document.title

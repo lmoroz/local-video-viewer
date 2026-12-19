@@ -1,11 +1,12 @@
 <script setup>
   import { ref, computed, onMounted } from 'vue'
-  import { useRouter, onBeforeRouteLeave } from 'vue-router'
+  import { useRouter } from 'vue-router'
   import api from '@/shared/api'
   import { formatDuration, formatDate, sortVideos } from '@/shared/lib/utils.js'
   import { viewOptions } from '@/entities/settings/model/useSettings'
   import { videoKey } from '@/entities/video/model/progress'
   import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
+  import { useScrollRestoration } from '@/shared/lib/scrollRestoration'
 
   const props = defineProps({
     id: String,
@@ -44,6 +45,9 @@
     return sortVideos(videos.value, sortBy.value)
   })
 
+  // Back from a video returns to where the list was scrolled.
+  useScrollRestoration(() => !loading.value)
+
   onMounted(async () => {
     try {
       const response = await api.getPlaylistDetails(props.id, props.dir)
@@ -57,26 +61,12 @@
       playlistTitle.value = response.data.title || props.id
 
       document.title = playlistTitle.value
-
-      // Restore scroll position
-      setTimeout(() => {
-        const savedScroll = sessionStorage.getItem(`scroll-pos-${props.id}`)
-        if (savedScroll) {
-          window.scrollTo(0, parseInt(savedScroll))
-          sessionStorage.removeItem(`scroll-pos-${props.id}`)
-        }
-      }, 100)
     } catch (err) {
       console.error(err)
       error.value = 'Failed to load videos'
     } finally {
       loading.value = false
     }
-  })
-
-  onBeforeRouteLeave((to, from, next) => {
-    sessionStorage.setItem(`scroll-pos-${props.id}`, window.scrollY)
-    next()
   })
 
   const handleClearCache = async () => {

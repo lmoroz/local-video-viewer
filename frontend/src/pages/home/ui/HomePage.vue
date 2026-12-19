@@ -1,9 +1,10 @@
 <script setup>
   import { ref, watch, onMounted, computed } from 'vue'
-  import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
+  import { useRouter, useRoute } from 'vue-router'
   import api from '@/shared/api'
   import { settings, viewOptions } from '@/entities/settings/model/useSettings'
   import { normalizePath } from '@/shared/lib/libraryPath'
+  import { useScrollRestoration } from '@/shared/lib/scrollRestoration'
 
   defineOptions({
     name: 'HomePage'
@@ -49,21 +50,8 @@
     set: val => (viewOptions.value.searchGroup = val)
   })
 
-  // Scroll Restoration
-  const restoreScroll = () => {
-    setTimeout(() => {
-      const savedScroll = sessionStorage.getItem('home-scroll-pos')
-      if (savedScroll) {
-        window.scrollTo(0, parseInt(savedScroll))
-        sessionStorage.removeItem('home-scroll-pos')
-      }
-    }, 100)
-  }
-
-  onBeforeRouteLeave((to, from, next) => {
-    sessionStorage.setItem('home-scroll-pos', window.scrollY)
-    next()
-  })
+  // Back from a video returns to where the tab was scrolled (each tab and query is its own URL).
+  useScrollRestoration(() => !loading.value)
 
   const groupVideoList = (list, groupBy) => {
     if (groupBy === 'none') {
@@ -301,9 +289,6 @@
         await performSearch(queryParam, savedPath)
       }
     }
-
-    // Attempt scroll restoration after data load
-    restoreScroll()
   })
 </script>
 
