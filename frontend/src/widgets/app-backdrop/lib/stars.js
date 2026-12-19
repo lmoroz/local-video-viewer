@@ -23,15 +23,14 @@ const random = seed => {
 /**
  * @param {number} count
  * @param {number} seed
- * @param {{ rMin: number, rMax: number, oMin: number, oMax: number, yMax?: number }} opts
- *   radius and opacity ranges; yMax limits the stars to the top part of the sky (0..1)
+ * @param {{ rMin: number, rMax: number, oMin: number, oMax: number }} opts radius and opacity ranges
  */
-export const makeStars = (count, seed, { rMin, rMax, oMin, oMax, yMax = 1 }) => {
+export const makeStars = (count, seed, { rMin, rMax, oMin, oMax }) => {
   const rnd = random(seed)
   return Array.from({ length: count }, (_, i) => ({
     id: i,
     x: +(rnd() * SKY_WIDTH).toFixed(1),
-    y: +(rnd() * SKY_HEIGHT * yMax).toFixed(1),
+    y: +(rnd() * SKY_HEIGHT).toFixed(1),
     // Cubed: most stars are small, a few are bright.
     r: +(rMin + rnd() ** 3 * (rMax - rMin)).toFixed(2),
     o: +(oMin + rnd() * (oMax - oMin)).toFixed(2),
