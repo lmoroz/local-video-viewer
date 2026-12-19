@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 )
@@ -115,6 +116,40 @@ func TestCheckLocalCounts(t *testing.T) {
 	}
 	if got := ids(res.Missing); got != "b@2,c@3,e@8" {
 		t.Errorf("missing = %s", got)
+	}
+	// Only the unavailable videos that were never downloaded are skipped.
+	if !slices.Equal(res.skip, []string{"d"}) {
+		t.Errorf("skip = %q", res.skip)
+	}
+}
+
+// TestCheckUntitledEntries: yt-dlp 2026.12 lists private and deleted YouTube
+// videos without a title and with every other field null (measured in #57).
+func TestCheckUntitledEntries(t *testing.T) {
+	const flat = `{"_type":"playlist","id":"PL1","title":"P","entries":[
+		{"_type":"url","ie_key":"Youtube","id":"l06M-dsQf3Q","url":"https://www.youtube.com/watch?v=l06M-dsQf3Q","title":null,"duration":null,"live_status":null,"availability":null},
+		{"_type":"url","ie_key":"Youtube","id":"n1PCW0C1aiM","title":"Shadow Of The Day","duration":258,"live_status":null,"availability":null},
+		{"_type":"url","ie_key":"Youtube","id":"TN7s1q3L-S0","title":null,"duration":null},
+		{"_type":"url","id":"noie","title":""},
+		{"_type":"url","ie_key":"Rutube","id":"0a1b","title":null}
+	]}`
+	sub := checkFixture(t, map[string]string{ArchiveFileName: "youtube TN7s1q3L-S0\n"})
+	res, err := Check(context.Background(), &fakeRunner{out: flat}, sub)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got := ids(res.Unavailable); got != "l06M-dsQf3Q@1,TN7s1q3L-S0@3,noie@4" {
+		t.Errorf("unavailable = %s", got)
+	}
+	// Another site's entry without a title is still downloaded.
+	if got := ids(res.Missing); got != "n1PCW0C1aiM@2,0a1b@5" {
+		t.Errorf("missing = %s", got)
+	}
+	if !slices.Equal(res.skip, []string{"l06M-dsQf3Q", "noie"}) {
+		t.Errorf("skip = %q", res.skip)
+	}
+	if s := res.Summary(time.Unix(0, 0)); s.Unavailable != 3 || s.Missing != 2 || s.Total != 5 {
+		t.Errorf("summary = %+v", s)
 	}
 }
 
