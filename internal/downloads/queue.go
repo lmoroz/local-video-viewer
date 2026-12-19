@@ -21,6 +21,16 @@ const (
 	EventPostprocess EventKind = "postprocess" // a post-processing step starts or ends (Step, Status)
 	EventDone        EventKind = "done"        // a video is downloaded and moved into place
 	EventError       EventKind = "error"       // yt-dlp reported an error (it goes on with the next video)
+	EventSkip        EventKind = "skip"        // a video nobody can download now was passed over (Reason, Message)
+)
+
+// Reasons of an EventSkip.
+const (
+	SkipUnavailable = "unavailable"  // private or deleted, known from the check (skipped before any request)
+	SkipPrivate     = "private"      // yt-dlp: "Private video", "This video is private"
+	SkipRemoved     = "removed"      // yt-dlp: "Video unavailable", removed, terminated account
+	SkipUpcoming    = "upcoming"     // a premiere or live stream that has not started
+	SkipMembersOnly = "members-only" // for the channel's members
 )
 
 // DownloadEvent is a progress report of a running download.
@@ -39,20 +49,34 @@ type DownloadEvent struct {
 	VCodec       string   // EventProgress: "none" for an audio file
 	ACodec       string   // EventProgress: "none" for a video-only file
 	Step, Status string   // EventPostprocess: the post-processor name, "started" or "finished"
+	Reason       string   // EventSkip: one of the Skip* reasons
 }
 
 // Downloader downloads a playlist.
 type Downloader interface {
 	// Download runs yt-dlp on url in dir and reports progress to on until
-	// it exits, never calling on concurrently. It returns ctx.Err() when cancelled.
-	Download(ctx context.Context, url, dir string, on func(DownloadEvent)) error
+	// it exits, never calling on concurrently. skip are IDs of videos known
+	// to be unavailable, which yt-dlp should pass over. It returns ctx.Err()
+	// when cancelled, and nil when the only failures were skipped videos.
+	Download(ctx context.Context, url, dir string, skip []string, on func(DownloadEvent)) error
 }
 
 const (
-	maxJobErrors    = 10
-	maxFinishedJobs = 20
-	closeTimeout    = 10 * time.Second
+	maxJobErrors     = 10
+	maxSkippedVideos = 50 // listed in the state; the count covers all of them
+	maxFinishedJobs  = 20
+	closeTimeout     = 10 * time.Second
 )
+
+// SkippedVideo is a video a download passed over because nobody can download
+// it now (private, deleted, not started yet, members-only).
+type SkippedVideo struct {
+	ID     string `json:"id"`
+	Title  string `json:"title"`
+	Reason string `json:"reason"`
+	// Message is what yt-dlp said; empty for videos skipped before any request.
+	Message string `json:"message"`
+}
 
 // Phases of the current video.
 const (
@@ -95,25 +119,31 @@ type JobState struct {
 	Title      string `json:"title"`
 	ParentDir  string `json:"parentDir"`
 	// Total is the number of videos the check found missing; Done how many of
-	// them are downloaded; Remaining = Total - Done.
+	// them are downloaded; Remaining how many are still to come (the missing
+	// videos that were skipped count in neither).
 	Total     int           `json:"total"`
 	Done      int           `json:"done"`
 	Remaining int           `json:"remaining"`
 	Current   *CurrentVideo `json:"current"`
 	Errors    []string      `json:"errors"`
-	StartedAt *time.Time    `json:"startedAt"`
+	// Skipped counts the videos passed over; SkippedVideos lists the first of them.
+	Skipped       int            `json:"skipped"`
+	SkippedVideos []SkippedVideo `json:"skippedVideos"`
+	StartedAt     *time.Time     `json:"startedAt"`
 }
 
 // FinishedJob is a playlist download that ended.
 type FinishedJob struct {
-	PlaylistID string    `json:"playlistId"`
-	Title      string    `json:"title"`
-	Downloaded int       `json:"downloaded"`
-	Remaining  int       `json:"remaining"`
-	Errors     []string  `json:"errors"`
-	Error      string    `json:"error"` // why yt-dlp failed; empty on success or cancel
-	Cancelled  bool      `json:"cancelled"`
-	FinishedAt time.Time `json:"finishedAt"`
+	PlaylistID    string         `json:"playlistId"`
+	Title         string         `json:"title"`
+	Downloaded    int            `json:"downloaded"`
+	Remaining     int            `json:"remaining"`
+	Errors        []string       `json:"errors"`
+	Skipped       int            `json:"skipped"`
+	SkippedVideos []SkippedVideo `json:"skippedVideos"`
+	Error         string         `json:"error"` // why yt-dlp failed; empty on success or cancel
+	Cancelled     bool           `json:"cancelled"`
+	FinishedAt    time.Time      `json:"finishedAt"`
 }
 
 // QueueState is a snapshot of the queue.
@@ -130,37 +160,95 @@ type job struct {
 	sub       Subscription
 	title     string
 	missing   []Entry
-	pending   map[string]bool // IDs of missing videos not downloaded yet
+	pending   map[string]bool // IDs of missing videos not downloaded or skipped yet
+	skip      []string        // IDs of unavailable videos for yt-dlp to pass over
 	errors    []string
+	skipped   skippedVideos
 	current   *CurrentVideo
 	startedAt time.Time
 	cancel    context.CancelFunc
 }
 
+// skippedVideos are the videos a download passed over.
+type skippedVideos struct {
+	count   int
+	missing int // how many of them were missing videos
+	list    []SkippedVideo
+	ids     map[string]bool
+}
+
 func newJob(sub Subscription, res CheckResult) *job {
-	j := &job{sub: sub, title: res.Title}
-	j.setMissing(res.Missing)
+	j := &job{sub: sub}
+	j.update(res)
 	return j
 }
 
-func (j *job) setMissing(missing []Entry) {
-	j.missing = slices.Clone(missing)
-	j.pending = make(map[string]bool, len(missing))
-	for _, e := range missing {
+// update takes a new check result for a job that has not started.
+func (j *job) update(res CheckResult) {
+	j.title = res.Title
+	j.skip = slices.Clone(res.skip)
+	j.missing = slices.Clone(res.Missing)
+	j.pending = make(map[string]bool, len(res.Missing))
+	for _, e := range res.Missing {
 		j.pending[e.ID] = true
 	}
 }
 
+// addSkipped records a skipped video once; a missing one is no longer pending.
+func (j *job) addSkipped(ev DownloadEvent) {
+	s := &j.skipped
+	if ev.VideoID != "" {
+		if s.ids[ev.VideoID] {
+			return
+		}
+		if s.ids == nil {
+			s.ids = map[string]bool{}
+		}
+		s.ids[ev.VideoID] = true
+	}
+	s.count++
+	if j.pending[ev.VideoID] {
+		delete(j.pending, ev.VideoID)
+		s.missing++
+	}
+	if len(s.list) < maxSkippedVideos {
+		title := ev.Title
+		if title == "" {
+			title = j.titleOf(ev.VideoID)
+		}
+		s.list = append(s.list, SkippedVideo{ID: ev.VideoID, Title: title, Reason: ev.Reason, Message: ev.Message})
+	}
+	if j.current != nil && ev.VideoID != "" && j.current.ID == ev.VideoID {
+		j.current = nil
+	}
+}
+
+// titleOf is the title the check found for a missing video ("" if unknown).
+func (j *job) titleOf(id string) string {
+	if id == "" {
+		return ""
+	}
+	if i := slices.IndexFunc(j.missing, func(e Entry) bool { return e.ID == id }); i >= 0 {
+		return j.missing[i].Title
+	}
+	return ""
+}
+
+// downloaded counts the missing videos that are neither pending nor skipped.
+func (j *job) downloaded() int { return len(j.missing) - len(j.pending) - j.skipped.missing }
+
 func (j *job) state() JobState {
 	s := JobState{
-		PlaylistID: j.sub.PlaylistID,
-		Title:      j.title,
-		ParentDir:  j.sub.ParentDir,
-		Total:      len(j.missing),
-		Remaining:  len(j.pending),
-		Errors:     append([]string{}, j.errors...), // [] rather than null in JSON
+		PlaylistID:    j.sub.PlaylistID,
+		Title:         j.title,
+		ParentDir:     j.sub.ParentDir,
+		Total:         len(j.missing),
+		Done:          j.downloaded(),
+		Remaining:     len(j.pending),
+		Errors:        append([]string{}, j.errors...), // [] rather than null in JSON
+		Skipped:       j.skipped.count,
+		SkippedVideos: append([]SkippedVideo{}, j.skipped.list...),
 	}
-	s.Done = s.Total - s.Remaining
 	if j.current != nil {
 		c := *j.current
 		c.formats = nil
@@ -236,8 +324,8 @@ func (q *Queue) Enqueue(sub Subscription, res CheckResult) bool {
 		q.mu.Unlock()
 		return false
 	case i >= 0:
-		q.queued[i].sub, q.queued[i].title = sub, res.Title
-		q.queued[i].setMissing(res.Missing)
+		q.queued[i].sub = sub
+		q.queued[i].update(res)
 	default:
 		q.queued = append(q.queued, newJob(sub, res))
 	}
@@ -297,6 +385,7 @@ func (q *Queue) State() QueueState {
 	}
 	for i, f := range q.finished {
 		f.Errors = append([]string{}, f.Errors...)
+		f.SkippedVideos = append([]SkippedVideo{}, f.SkippedVideos...)
 		s.Finished[i] = f
 	}
 	return s
@@ -334,20 +423,22 @@ func (q *Queue) pump() {
 func (q *Queue) run(ctx context.Context, j *job) {
 	defer q.wg.Done()
 	defer j.cancel()
-	err := q.dl.Download(ctx, j.sub.URL, j.sub.ParentDir, func(ev DownloadEvent) { q.handle(j, ev) })
+	err := q.dl.Download(ctx, j.sub.URL, j.sub.ParentDir, slices.Clone(j.skip), func(ev DownloadEvent) { q.handle(j, ev) })
 
 	q.mu.Lock()
 	if i := slices.Index(q.running, j); i >= 0 {
 		q.running = slices.Delete(q.running, i, i+1)
 	}
 	fin := FinishedJob{
-		PlaylistID: j.sub.PlaylistID,
-		Title:      j.title,
-		Downloaded: len(j.missing) - len(j.pending),
-		Remaining:  len(j.pending),
-		Errors:     append([]string{}, j.errors...),
-		Cancelled:  errors.Is(err, context.Canceled),
-		FinishedAt: q.now(),
+		PlaylistID:    j.sub.PlaylistID,
+		Title:         j.title,
+		Downloaded:    j.downloaded(),
+		Remaining:     len(j.pending),
+		Errors:        append([]string{}, j.errors...),
+		Skipped:       j.skipped.count,
+		SkippedVideos: append([]SkippedVideo{}, j.skipped.list...),
+		Cancelled:     errors.Is(err, context.Canceled),
+		FinishedAt:    q.now(),
 	}
 	if err != nil && !fin.Cancelled {
 		fin.Error = err.Error()
@@ -406,6 +497,8 @@ func (q *Queue) handle(j *job, ev DownloadEvent) {
 		if len(j.errors) > maxJobErrors {
 			j.errors = j.errors[len(j.errors)-maxJobErrors:]
 		}
+	case EventSkip:
+		j.addSkipped(ev)
 	}
 	q.mu.Unlock()
 	q.onChange()

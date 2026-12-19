@@ -62,10 +62,11 @@ func TestFlatPlaylistCommand(t *testing.T) {
 
 func TestDownload(t *testing.T) {
 	var events []DownloadEvent
-	err := fakeYtDlp(t, "download").Download(context.Background(), testURL, t.TempDir(), func(ev DownloadEvent) {
+	err := fakeYtDlp(t, "download").Download(context.Background(), testURL, t.TempDir(), nil, func(ev DownloadEvent) {
 		events = append(events, ev)
 	})
-	if err == nil || err.Error() != "yt-dlp: [youtube] v3: Private video" {
+	// The failure is the last real error, not the skipped video.
+	if err == nil || err.Error() != "yt-dlp: [youtube] v4: Sign in to confirm you're not a bot" {
 		t.Errorf("err = %v", err)
 	}
 	// stdout, stderr and the marks file are read separately: compare per source.
@@ -96,7 +97,169 @@ func TestDownload(t *testing.T) {
 		DownloadEvent{VideoID: "v1", FormatID: "251", VCodec: "none", ACodec: "opus", Downloaded: 10})
 	check(EventPostprocess, DownloadEvent{VideoID: "v1", Status: "started", Step: "Merger"})
 	check(EventDone, DownloadEvent{VideoID: "v1"})
-	check(EventError, DownloadEvent{Message: "[youtube] v3: Private video"})
+	check(EventSkip, DownloadEvent{VideoID: "v3", Reason: SkipPrivate,
+		Message: "[youtube] v3: Private video. If the owner of this video has granted you access, please sign in."})
+	check(EventError, DownloadEvent{Message: "[youtube] v4: Sign in to confirm you're not a bot"})
+}
+
+// TestDownloadOnlySkips: yt-dlp exits 1 when the only failures are videos
+// nobody can download, and the download is not failed then. The unavailable
+// videos of the check are skipped by an id filter before any request.
+func TestDownloadOnlySkips(t *testing.T) {
+	dir := t.TempDir()
+	var events []DownloadEvent
+	err := fakeYtDlp(t, "download-skips").Download(context.Background(), testURL, dir, []string{"p1", "-d2"}, func(ev DownloadEvent) {
+		events = append(events, ev)
+	})
+	if err != nil {
+		t.Errorf("err = %v, want nil", err)
+	}
+	want := []DownloadEvent{
+		{Kind: EventSkip, VideoID: "p1", Reason: SkipUnavailable},
+		{Kind: EventSkip, VideoID: "-d2", Reason: SkipUnavailable},
+		{Kind: EventSkip, VideoID: "v3", Reason: SkipPrivate, Message: "[youtube] v3: Video unavailable. This video is private"},
+		{Kind: EventSkip, VideoID: "v5", Reason: SkipUpcoming, Message: "[youtube] v5: This live event will begin in 2 days."},
+	}
+	// stdout (the filter skips) and stderr (the errors) are read separately.
+	slices.SortStableFunc(events, func(a, b DownloadEvent) int { return strings.Compare(a.Message, b.Message) })
+	if !reflect.DeepEqual(events, want) {
+		t.Errorf("events = %+v\nwant %+v", events, want)
+	}
+	args := readFakeArgs(t, dir)
+	if i := slices.Index(args, "--match-filters"); i < 0 || args[i+1] != "id!='p1' & id!='-d2'" || args[len(args)-1] != testURL {
+		t.Errorf("args = %q", args)
+	}
+}
+
+// TestDownloadKeepsUserMatchFilter: yt-dlp ORs every --match-filters, so none
+// is added when the user's config has one (or the config is unknown).
+func TestDownloadKeepsUserMatchFilter(t *testing.T) {
+	for _, config := range []string{"filter", "none"} {
+		t.Run(config, func(t *testing.T) {
+			t.Setenv(fakeConfigEnv, config)
+			dir := t.TempDir()
+			var skips []DownloadEvent
+			err := fakeYtDlp(t, "download-skips").Download(context.Background(), testURL, dir, []string{"p1"}, func(ev DownloadEvent) {
+				if ev.Kind == EventSkip {
+					skips = append(skips, ev)
+				}
+			})
+			if err != nil {
+				t.Errorf("err = %v", err)
+			}
+			if args := readFakeArgs(t, dir); slices.Contains(args, "--match-filters") {
+				t.Errorf("match filter added: %q", args)
+			}
+			if len(skips) != 2 { // the two error lines
+				t.Errorf("skips = %+v", skips)
+			}
+		})
+	}
+}
+
+func readFakeArgs(t *testing.T, dir string) []string {
+	t.Helper()
+	raw, err := os.ReadFile(filepath.Join(dir, fakeArgsFile))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Split(string(raw), "\n")
+}
+
+func TestErrorEvent(t *testing.T) {
+	// Real lines of yt-dlp 2026.12 (#57) and other YouTube messages.
+	for msg, reason := range map[string]string{
+		"[youtube] l06M-dsQf3Q: Private video. If the owner of this video has granted you access, please sign in. Use --cookies-from-browser or --cookies for the authentication.": SkipPrivate,
+		"[youtube] flAvh1o-s5E: Video unavailable. This video is private":                                                                                         SkipPrivate,
+		"[youtube] TN7s1q3L-S0: Video unavailable. It was removed following a copyright removal request by WMG":                                                   SkipRemoved,
+		"[youtube] FnG_RvJmefo: Video unavailable. This video is no longer available because the YouTube account associated with this video has been terminated.": SkipRemoved,
+		"[youtube] abc: Video unavailable. This video has been removed by the uploader":                                                                           SkipRemoved,
+		"[youtube] abc: This video has been removed for violating YouTube's Terms of Service":                                                                     SkipRemoved,
+		"[youtube] abc: Video unavailable":                             SkipRemoved,
+		"[youtube] CkgYbtpew7E: This live event will begin in 2 days.": SkipUpcoming,
+		"[youtube] abc: Premieres in 5 hours":                          SkipUpcoming,
+		"[youtube] abc: Premiere will begin shortly":                   SkipUpcoming,
+		"[youtube] ZRmUYhtNk6Q: This video is available to this channel's members on level: LTT Members Plus (or any higher level). Join this channel to get access to members-only content and other exclusive perks.": SkipMembersOnly,
+		"[youtube] abc: Join this channel to get access to members-only content like this video, and other exclusive perks.":                                                                                            SkipMembersOnly,
+	} {
+		ev := errorEvent(msg)
+		if ev.Kind != EventSkip || ev.Reason != reason || ev.Message != msg || ev.VideoID == "" || strings.Contains(ev.VideoID, ":") {
+			t.Errorf("errorEvent(%q) = %+v, want a %s skip", msg, ev, reason)
+		}
+	}
+	for _, msg := range []string{
+		"[youtube] abc: Video unavailable. The uploader has not made this video available in your country",
+		"[youtube] abc: The uploader has not made this video available in your country. This video is available in US.",
+		"[youtube] abc: Sign in to confirm your age. This video may be inappropriate for some users.",
+		"[youtube] abc: Sign in to confirm you’re not a bot. Use --cookies-from-browser or --cookies for the authentication.",
+		"[youtube] abc: Requested format is not available. Use --list-formats for a list of available formats",
+		"[youtube:tab] PLx: The playlist does not exist.",
+		"Postprocessing: Conversion failed!",
+		"expected string or bytes-like object, got 'NoneType'",
+		"Private video", // no "[extractor] id:" prefix: not about one video
+	} {
+		if ev := errorEvent(msg); ev.Kind != EventError || ev.Message != msg {
+			t.Errorf("errorEvent(%q) = %+v, want an error", msg, ev)
+		}
+	}
+}
+
+func TestSkipFilter(t *testing.T) {
+	if got := skipFilter([]string{"a", "-b_9", "bad'id", "x&y"}); got != "id!='a' & id!='-b_9'" {
+		t.Errorf("filter = %q", got)
+	}
+	if got := skipFilter(nil); got != "" {
+		t.Errorf("empty filter = %q", got)
+	}
+	many := make([]string, maxSkipFilterIDs+10)
+	for i := range many {
+		many[i] = strconv.Itoa(i)
+	}
+	if n := strings.Count(skipFilter(many), "id!="); n != maxSkipFilterIDs {
+		t.Errorf("%d ids in the filter", n)
+	}
+}
+
+func TestParseFilterSkip(t *testing.T) {
+	filter := "id!='p1' & id!='-d2'"
+	skip := map[string]bool{"p1": true, "-d2": true}
+	for line, want := range map[string]DownloadEvent{
+		"[download] p1 does not pass filter (id!='p1' & id!='-d2'), skipping ..\r":            {Kind: EventSkip, VideoID: "p1", Reason: SkipUnavailable},
+		"[download] [Private video] does not pass filter (id!='p1' & id!='-d2'), skipping ..": {Kind: EventSkip, Title: "[Private video]", Reason: SkipUnavailable},
+	} {
+		if got, ok := parseFilterSkip(line, filter, skip); !ok || !reflect.DeepEqual(got, want) {
+			t.Errorf("parseFilterSkip(%q) = %+v, %v", line, got, ok)
+		}
+	}
+	for _, line := range []string{
+		"[download] Long video does not pass filter (duration<600), skipping ..", // the user's filter
+		"[download] Downloading item 1 of 4",
+		"",
+	} {
+		if got, ok := parseFilterSkip(line, filter, skip); ok {
+			t.Errorf("parseFilterSkip(%q) = %+v", line, got)
+		}
+	}
+	if _, ok := parseFilterSkip("[download] p1 does not pass filter (), skipping ..", "", skip); ok {
+		t.Error("a skip line matched without a filter")
+	}
+}
+
+func TestConfigsHaveMatchFilter(t *testing.T) {
+	const cmdline = "[debug] Command-line config: ['-v', '--no-cookies']\n"
+	for stderr, want := range map[string][2]bool{
+		cmdline + `[debug] Portable config "E:\Progs\yt-dlp\yt-dlp.conf": ['--js-runtimes', 'node', '--match-filters', 'duration<600']`:  {true, true},
+		cmdline + `[debug] Home config "yt-dlp.conf": ["--match-filter=title!='x'"]`:                                                     {true, true},
+		cmdline + `[debug] User config "C:\Users\u\AppData\Roaming\yt-dlp\config": ['--match-f', '!is_live']`:                            {true, true},
+		cmdline + `[debug] Portable config "E:\yt-dlp.conf": ['--cookies', 'c.txt', '--break-match-filters', 'x', '--no-match-filters']`: {false, true},
+		cmdline + "[debug] Encodings: locale cp1251\n[debug] Loaded 1746 extractors\n":                                                   {false, true},
+		"yt-dlp.exe: error: no such option: -v\n":                                                                                        {false, false},
+	} {
+		has, known := configsHaveMatchFilter(stderr)
+		if [2]bool{has, known} != want {
+			t.Errorf("configsHaveMatchFilter(%q) = %v, %v; want %v", stderr, has, known, want)
+		}
+	}
 }
 
 func TestDownloadArgs(t *testing.T) {
