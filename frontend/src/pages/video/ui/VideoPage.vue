@@ -143,11 +143,6 @@
     :class="{ 'mini-host': isMini }">
     <StickyHeader
       ref="headerRef"
-      :to="{
-        name: 'Playlist',
-        params: { id: props.playlistId },
-        query: { dir: props.dir }
-      }"
       :to-title="playlistTitle"
       :dir="props.dir"
       :page-title="videoData?.title || videoId" />

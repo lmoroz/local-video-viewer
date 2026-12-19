@@ -112,7 +112,6 @@
 <template>
   <div class="min-h-screen">
     <StickyHeader
-      :to="{ name: 'Home', query: { dir: props.dir } }"
       :page-title="playlistTitle"
       :dir="props.dir"
       :page-descr="dir || '/'" />

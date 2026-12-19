@@ -9,7 +9,6 @@
 <template>
   <div class="downloads-page min-h-screen">
     <StickyHeader
-      :to="{ name: 'Home' }"
       page-title="Downloads"
       page-descr="yt-dlp playlists kept up to date"
       :dir="settings.lastPath" />
