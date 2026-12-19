@@ -1,6 +1,7 @@
 <script setup>
   import { ref, computed, watch } from 'vue'
   import { useRouter } from 'vue-router'
+  import { useElementSize } from '@vueuse/core'
   import api from '@/shared/api'
   import { settings, videoProgress, sortingOptions } from '@/entities/settings/model/useSettings'
   import { sortVideos } from '@/shared/lib/utils.js'
@@ -16,6 +17,16 @@
   const videoData = ref(null)
   const playlistTitle = ref('')
   const chaptersVisible = ref(true)
+
+  // Theatre mode: the player spans the window width; its height is capped so
+  // the picture fits under the title bar and the sticky header.
+  const theatreMode = computed({
+    get: () => Boolean(settings.value.theatreMode),
+    set: val => (settings.value.theatreMode = val)
+  })
+  const headerRef = ref(null)
+  const { height: headerHeight } = useElementSize(headerRef, undefined, { box: 'border-box' })
+  const theatreMaxHeight = computed(() => `calc(100dvh - var(--title-bar-height) - ${headerHeight.value}px)`)
 
   // Player State tracked in parent for coordination
   const currentTime = ref(0)
@@ -110,6 +121,7 @@
 <template>
   <div class="text-white">
     <StickyHeader
+      ref="headerRef"
       :to="{
         name: 'Playlist',
         params: { id: props.playlistId },
@@ -119,9 +131,15 @@
       :dir="props.dir"
       :page-title="videoData?.title || videoId" />
 
-    <div class="flex flex-col lg:flex-row overflow-hidden gap-9 px-7">
+    <!-- Theatre mode is a grid: the player spans both columns, info and sidebars go below.
+         -mt-6 cancels the header's bottom margin, so the player sits right under the header.
+         The right track is 24rem plus the 1.75rem side margin. The elements stay the same,
+         so toggling it does not remount the player. -->
+    <div
+      class="overflow-hidden"
+      :class="theatreMode ? 'grid gap-y-6 -mt-6 lg:grid-cols-[minmax(0,1fr)_25.75rem] lg:gap-x-9' : 'flex flex-col lg:flex-row gap-9 px-7'">
       <!-- Left Column: Video + Info (Scrollable) -->
-      <div class="flex-1 bg-black custom-scrollbar">
+      <div :class="theatreMode ? 'contents' : 'flex-1 bg-black custom-scrollbar'">
         <!-- Player Section -->
         <VideoPlayer
           v-if="videoData"
@@ -129,21 +147,27 @@
           :video-data="videoData"
           :chapters="chapters"
           :current-chapter-name="currentChapterName"
-          class="max-height"
+          :theatre="theatreMode"
+          :class="theatreMode ? 'col-span-full' : 'max-height'"
+          :style="theatreMode ? { maxHeight: theatreMaxHeight } : null"
           @timeupdate="t => (currentTime = t)"
           @durationchange="d => (duration = d)"
           @play="isPlaying = true"
           @pause="isPlaying = false"
           @ended="handleVideoEnd"
-          @toggleChapters="chaptersVisible = !chaptersVisible" />
+          @toggleChapters="chaptersVisible = !chaptersVisible"
+          @toggleTheatre="theatreMode = !theatreMode" />
 
         <!-- Info Section (Below player) -->
         <VideoInfo
           v-if="videoData"
-          :video-data="videoData" />
+          :video-data="videoData"
+          :class="{ 'bg-black ms-7 max-lg:me-7': theatreMode }" />
       </div>
 
-      <div class="lg:w-96 flex flex-col gap-6">
+      <div
+        class="flex flex-col gap-6"
+        :class="theatreMode ? 'me-7 max-lg:ms-7' : 'lg:w-96'">
         <!-- Chapters Sidebar (Fixed Right) -->
         <ChaptersSidebar
           :chapters="chapters"

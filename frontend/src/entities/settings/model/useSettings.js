@@ -4,7 +4,8 @@ export const settings = useStorage('lvp-settings', {
     volume: 1,
     lastPath: '',
     history: [],
-    autoPlay: false
+    autoPlay: false,
+    theatreMode: false
 })
 
 export const sortingOptions = useStorage('lvp-sorting-options', {})
