@@ -2,6 +2,60 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.7.0] — 2026-12-19 16:08
+
+The frontend refactor ([#45](https://github.com/lmoroz/local-video-viewer/issues/45)).
+
+### Added
+
+- Fullscreen keeps the custom player controls ([#48](https://github.com/lmoroz/local-video-viewer/issues/48)): `F`, `F11` or a double-click on the picture (a single click toggles play/pause after 200 ms); `Esc` leaves. The controls and the cursor hide after 3 s of playback without mouse movement, also outside fullscreen.
+- YouTube shortcuts on the video page ([#48](https://github.com/lmoroz/local-video-viewer/issues/48)): `Space`/`K`, `←`/`→` ±5 s, `J`/`L` ±10 s, `↑`/`↓` volume ±5 %, `M`, `F`, `F11`, `T`, matched by physical key, so they work in the Russian layout; ignored with Ctrl/Alt/Meta and in text fields. The mouse wheel over the speaker button or the volume slider changes the volume by 5 %. The play, mute and fullscreen buttons name their shortcuts in the tooltip.
+- Theatre mode ([#49](https://github.com/lmoroz/local-video-viewer/issues/49)): the player takes the full window width under the header, its height limited by the window, with the info and the chapters/playlist column below; the button on the controls bar or `T`, remembered in `settings.theatreMode`. Switching does not recreate the player.
+- One sort control per playlist on the playlist page and in the playlist sidebar of the video page, kept in sync ([#50](https://github.com/lmoroz/local-video-viewer/issues/50)): the video page re-sorts its sidebar at once, and autoplay follows the order shown. Grid view on the playlist page (the Home cards with the position in the playlist), remembered in `viewOptions.playlistLayout`.
+- Finished videos stay watched ([#51](https://github.com/lmoroz/local-video-viewer/issues/51)): a full bar and a "✓ Watched" mark on every card and in the video page sidebar. A video counts as watched in its last 10 s or from 95 % on.
+- Back goes to the page the first video of a chain was opened from (playlist, the Home Videos or Search tab, Favorites); the mouse back button and `Alt+←` do the same, `Alt+→` and the mouse forward button go forward ([#52](https://github.com/lmoroz/local-video-viewer/issues/52)). With no page behind (a window opened with a middle click), Back goes to the playlist, then Home. The label next to the arrow names the target.
+- Scroll restoration on Back/Forward for the Home tabs, the search results and the playlist page, anchored to the card at the top ([#52](https://github.com/lmoroz/local-video-viewer/issues/52)); other pages open at the top.
+- Mini-player ([#53](https://github.com/lmoroz/local-video-viewer/issues/53)): opened from a video page, Downloads and Favorites keep the same video playing in the bottom-right corner (play/pause, close, a click returns to the video page); autoplay continues there without leaving the page. Theatre mode and the video page's scroll position survive the round trip.
+- Favorites store in Go ([#54](https://github.com/lmoroz/local-video-viewer/issues/54)): `internal/favorites` keeps favorite videos and timecode bookmarks in `favorites.v1.json` in the app data folder; `FavoritesService` and the `favorites:changed` event keep every window in sync.
+- Favorites and bookmarks UI ([#55](https://github.com/lmoroz/local-video-viewer/issues/55)): a star on video cards, playlist rows and the video page; bookmarks from a player button, a button under the player or `B`, with the chapter title as the default note, a "Bookmarks" panel above the chapters and amber timeline markers; the Favorites page (`#/favorites`, the star button with a counter in the title bar) lists entries from every library, opens a bookmark at its moment (`?t=`) and greys out videos whose file is gone.
+- Downloads page: sort by title or by folder; the toolbar and the table header stay pinned while the rows scroll ([#56](https://github.com/lmoroz/local-video-viewer/issues/56)).
+- Double-click on the title bar maximizes/restores the window, and dragging a maximized window restores it; the main window reopens with its saved size, position and maximized state (`internal/windowstate`, `window.v1.json`), falling back to the default centred window when the saved place is off the monitors ([#47](https://github.com/lmoroz/local-video-viewer/issues/47)).
+- A dark "orbit" space backdrop on every page, animated only on Home and paused while the window is minimised or covered and under `prefers-reduced-motion` ([#58](https://github.com/lmoroz/local-video-viewer/issues/58)).
+- The download queue counts skipped private, deleted, members-only and not yet started videos ("N skipped", the list in the tooltip) ([#57](https://github.com/lmoroz/local-video-viewer/issues/57)).
+- An entry unstarred on the Favorites page stays in place with "Removed · Undo" (a deleted bookmark with "Deleted · Undo") until the page is left ([#77](https://github.com/lmoroz/local-video-viewer/issues/77)).
+
+### Changed
+
+- Times read the YouTube way everywhere: `0:50`, `1:40`, `1:02:03` ([#77](https://github.com/lmoroz/local-video-viewer/issues/77)).
+- The Downloads filter matches titles and folders by substring, and a playlist ID or URL only as a whole ([#75](https://github.com/lmoroz/local-video-viewer/issues/75)).
+- Mute is separate from the volume and remembered (`settings.muted`): unmuting restores the previous volume instead of setting it to 100 % ([#48](https://github.com/lmoroz/local-video-viewer/issues/48)).
+- The fullscreen button on the controls bar toggles theatre mode; in fullscreen it reads "Exit full screen (f)" ([#49](https://github.com/lmoroz/local-video-viewer/issues/49)).
+- Shorter sort labels (Playlist order, Newest first, Oldest first, Title A–Z, Title Z–A); choosing a sort turns shuffle off, and the sort control is dimmed while shuffle is on ([#50](https://github.com/lmoroz/local-video-viewer/issues/50)).
+- A watched video (from 95 % on, not only in its last 10 s) starts from the beginning ([#51](https://github.com/lmoroz/local-video-viewer/issues/51)). One progress component and one progress key (the yt-dlp ID, else the file name) for the player, the cards, the sidebar and autoplay.
+- Moving from video to video (sidebar, autoplay) replaces the history entry instead of adding one; the Home tab and search query are kept in the URL ([#52](https://github.com/lmoroz/local-video-viewer/issues/52)).
+- Leaving the video page for a page without the mini-player removes the video at once instead of fading it out for 1 s ([#53](https://github.com/lmoroz/local-video-viewer/issues/53)).
+- The title bar handles dragging and double-clicks in the page instead of `--wails-draggable`; the maximize button shows the restore glyph while the window is maximized ([#47](https://github.com/lmoroz/local-video-viewer/issues/47)).
+- The backdrop replaces the rainbow gradient; the base is 84 % opaque, so the acrylic shows through a little ([#58](https://github.com/lmoroz/local-video-viewer/issues/58)).
+- Downloads treats YouTube entries without a title (how yt-dlp 2026.12 lists private and deleted videos) as unavailable and skips the not downloaded ones with `--match-filters`, unless the user's `yt-dlp.conf` has its own match filter ([#57](https://github.com/lmoroz/local-video-viewer/issues/57)).
+- `frontend/package-lock.json` is committed; the lower bounds of `vite`, `vue` and `axios` are raised ([#46](https://github.com/lmoroz/local-video-viewer/issues/46)).
+- Version 2.7.0 in `frontend/package.json` and `build/config.yml` ([#59](https://github.com/lmoroz/local-video-viewer/issues/59)).
+
+### Fixed
+
+- Fullscreen had no controls: it went to the Video.js element, while the custom controls were its sibling ([#48](https://github.com/lmoroz/local-video-viewer/issues/48)).
+- A finished video lost its saved position and looked unwatched everywhere; the progress of a video without a yt-dlp ID was saved under its file name but read by ID, so it was shown nowhere ([#51](https://github.com/lmoroz/local-video-viewer/issues/51)).
+- The video page applied the playlist sort once on load ([#50](https://github.com/lmoroz/local-video-viewer/issues/50)); the playlist card did not stick while the list scrolled, and its second row of controls overflowed it.
+- Scroll restoration on Home read and wrote `window.scrollY`, while the pages scroll in `div.wrapper`; the kept-alive Home page switched tabs while fading out to a video; a failed navigation (a click on the current video) reset the window title ([#52](https://github.com/lmoroz/local-video-viewer/issues/52)).
+- Private and deleted videos (untitled in the yt-dlp 2026.12 listing) were counted as missing, and downloads failed on them with errors ([#57](https://github.com/lmoroz/local-video-viewer/issues/57)).
+- The Downloads table header did not stick (it sat in an `overflow-x-auto` container), and the sidebar jumped by 8 px at the end of the scroll ([#56](https://github.com/lmoroz/local-video-viewer/issues/56)).
+- Back restored the playlist scroll a row too high when the playlist lists one video twice; the Back label on Downloads and Favorites named the previous video after autoplay in the mini-player; the Downloads sidebar slid under the page header; the right window edge and the bottom-right corner did not resize the window (the scrollbar took the press; also in 2.6.0) ([#75](https://github.com/lmoroz/local-video-viewer/issues/75)).
+- Two quick clicks on stars on the Favorites page removed two entries; a store write could fail with "Access is denied" when another process held the file for a moment, and the change was lost (writes are retried now, in every store); a video without `*.info.json` had different IDs in the video list and in its playlist, and the video page kept showing the previous video when the requested one was not found ([#77](https://github.com/lmoroz/local-video-viewer/issues/77)).
+
+### Security
+
+- Video descriptions are escaped before URLs become links (`http(s)` only) and newlines become `<br>`: HTML in a description ran script in the app window with access to every bound Go service ([#63](https://github.com/lmoroz/local-video-viewer/issues/63)). The production CSP drops `'unsafe-inline'` from `script-src`.
+- `npm audit`: 21 findings (2 critical: vite, cross-spawn) fixed without major upgrades, 0 left ([#46](https://github.com/lmoroz/local-video-viewer/issues/46)).
+
 ## [2.6.0] — 2026-12-13 19:52
 
 ### Added

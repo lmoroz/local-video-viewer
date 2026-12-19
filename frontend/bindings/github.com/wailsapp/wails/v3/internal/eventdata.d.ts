@@ -8,11 +8,15 @@ import type { Events } from "@wailsio/runtime";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
 import type * as downloads$0 from "../../../../lmoroz/local-video-viewer/internal/downloads/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as favorites$0 from "../../../../lmoroz/local-video-viewer/internal/favorites/models.js";
 
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
             "downloads:state": downloads$0.State;
+            "favorites:changed": favorites$0.Entry[] | null;
         }
     }
 }

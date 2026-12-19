@@ -13,3 +13,8 @@ import "../github.com/wailsapp/wails/v3/internal/eventcreate.js";
  */
 export const DownloadsState = "downloads:state";
 
+/**
+ * Name of the custom event "favorites:changed".
+ */
+export const FavoritesChanged = "favorites:changed";
+

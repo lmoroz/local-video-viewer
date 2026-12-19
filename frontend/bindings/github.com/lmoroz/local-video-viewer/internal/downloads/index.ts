@@ -12,6 +12,7 @@ export type {
     JobState,
     QueueState,
     Settings,
+    SkippedVideo,
     State,
     Subscription
 } from "./models.js";

@@ -1,27 +1,19 @@
 <script setup>
   import { useRouter } from 'vue-router'
+  import { goBack, useBackLabel } from '@/shared/lib/backNavigation'
 
   const router = useRouter()
 
   const props = defineProps({
-    to: Object,
+    // The title of the page's parent (route meta `parent`) when the page knows it: the playlist title on the video page.
     toTitle: String,
     pageTitle: String,
     pageDescr: String,
     dir: String // Added dir prop
   })
 
-  const goBack = () => {
-    if (window.history.length > 1) {
-      router.back()
-    } else {
-      if (props.to) {
-        router.push(props.to)
-      } else {
-        router.push({ name: 'Home' })
-      }
-    }
-  }
+  // Back goes to the page this one was opened from (for a video: where its chain started), else to the parent.
+  const backLabel = useBackLabel(() => props.toTitle)
 
   const handleSearch = query => {
     if (!query.trim()) return
@@ -42,13 +34,14 @@
     <HomeButton />
     <div class="h-8 w-px bg-gray-700 mx-2" />
     <button
-      @click="goBack"
+      @click="goBack(router)"
+      :title="backLabel ? `Back to ${backLabel}` : 'Back'"
       class="flex items-center gap-2 px-3 py-2 rounded-lg hover:bg-gray-800 transition-colors text-gray-300 hover:text-white cursor-pointer">
       <i class="bi bi-arrow-left text-xl" />
       <span
-        v-if="toTitle"
-        class="font-medium">
-        {{ toTitle }}
+        v-if="backLabel"
+        class="font-medium max-w-64 truncate">
+        {{ backLabel }}
       </span>
     </button>
     <div class="flex flex-col flex-1 min-w-0">

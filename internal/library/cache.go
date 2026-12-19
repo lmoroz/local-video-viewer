@@ -14,6 +14,8 @@ import (
 	"time"
 
 	lru "github.com/hashicorp/golang-lru/v2"
+
+	"github.com/lmoroz/local-video-viewer/internal/atomicfile"
 )
 
 const (
@@ -264,24 +266,8 @@ func (c *MetadataCache) write() error {
 	if err != nil {
 		return fmt.Errorf("metadata cache: encode: %w", err)
 	}
-	dir := filepath.Dir(c.file)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	if err := atomicfile.Write(c.file, raw); err != nil {
 		return fmt.Errorf("metadata cache: %w", err)
-	}
-	tmp, err := os.CreateTemp(dir, ".metadata-cache-*.tmp")
-	if err != nil {
-		return fmt.Errorf("metadata cache: %w", err)
-	}
-	defer os.Remove(tmp.Name()) // no-op after a successful rename
-	if _, err := tmp.Write(raw); err != nil {
-		tmp.Close()
-		return fmt.Errorf("metadata cache: write: %w", err)
-	}
-	if err := tmp.Close(); err != nil {
-		return fmt.Errorf("metadata cache: write: %w", err)
-	}
-	if err := os.Rename(tmp.Name(), c.file); err != nil {
-		return fmt.Errorf("metadata cache: replace: %w", err)
 	}
 	return nil
 }

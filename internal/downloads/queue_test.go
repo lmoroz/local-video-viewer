@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"slices"
+	"strconv"
 	"sync"
 	"sync/atomic"
 	"testing"
@@ -19,12 +20,14 @@ type fakeDownloader struct {
 	results    map[string]chan error
 	events     map[string][]DownloadEvent // sent right after the start
 	ons        map[string]func(DownloadEvent)
+	skips      map[string][]string
 }
 
 func newFakeDownloader() *fakeDownloader {
 	return &fakeDownloader{
 		running: map[string]bool{}, results: map[string]chan error{},
 		events: map[string][]DownloadEvent{}, ons: map[string]func(DownloadEvent){},
+		skips: map[string][]string{},
 	}
 }
 
@@ -35,10 +38,11 @@ func (f *fakeDownloader) result(url string) chan error {
 	return f.results[url]
 }
 
-func (f *fakeDownloader) Download(ctx context.Context, url, _ string, on func(DownloadEvent)) error {
+func (f *fakeDownloader) Download(ctx context.Context, url, _ string, skip []string, on func(DownloadEvent)) error {
 	f.mu.Lock()
 	f.running[url] = true
 	f.started = append(f.started, url)
+	f.skips[url] = skip
 	f.maxRunning = max(f.maxRunning, len(f.running))
 	f.ons[url] = on
 	ch, evs := f.result(url), f.events[url]
@@ -239,6 +243,82 @@ func TestQueueProgress(t *testing.T) {
 	f := q.State().Finished[0]
 	if f.Downloaded != 1 || f.Remaining != 2 || f.Error != "yt-dlp: a2: Private video" || f.Cancelled || f.FinishedAt.IsZero() {
 		t.Errorf("finished = %+v", f)
+	}
+}
+
+// TestQueueSkipped: videos nobody can download are counted apart from the
+// errors and from the downloaded ones, and do not make the job look failed.
+func TestQueueSkipped(t *testing.T) {
+	dl := newFakeDownloader()
+	q := NewQueue(dl, 1, nil, nil)
+	defer q.Close()
+	res := missing("a1", "a2", "a3")
+	res.Missing[1].Title = "Second"
+	res.skip = []string{"p1", "p2"}
+	q.Enqueue(qsub("A"), res)
+	eventually(t, "A running", func() bool { return dl.isRunning("A") })
+	dl.mu.Lock()
+	skip := dl.skips["A"]
+	dl.mu.Unlock()
+	if !slices.Equal(skip, []string{"p1", "p2"}) {
+		t.Errorf("downloader got skip %q", skip)
+	}
+
+	dl.emit("A", DownloadEvent{Kind: EventSkip, VideoID: "p1", Reason: SkipUnavailable}) // before any request
+	dl.emit("A", DownloadEvent{Kind: EventSkip, Title: "[Private video]", Reason: SkipUnavailable})
+	dl.emit("A", DownloadEvent{Kind: EventDone, VideoID: "a1"})
+	dl.emit("A", DownloadEvent{Kind: EventItem, Item: 2, Items: 3})
+	dl.emit("A", DownloadEvent{Kind: EventSkip, VideoID: "a2", Reason: SkipPrivate, Message: "[youtube] a2: Private video"})
+	dl.emit("A", DownloadEvent{Kind: EventSkip, VideoID: "a2", Reason: SkipPrivate, Message: "[youtube] a2: Private video"}) // reported twice
+	s := q.State()
+	j := s.Running[0]
+	if j.Total != 3 || j.Done != 1 || j.Remaining != 1 || s.QueuedVideos != 1 || len(j.Errors) != 0 {
+		t.Errorf("job = %+v, queued videos %d", j, s.QueuedVideos)
+	}
+	want := []SkippedVideo{
+		{ID: "p1", Reason: SkipUnavailable},
+		{Title: "[Private video]", Reason: SkipUnavailable},
+		{ID: "a2", Title: "Second", Reason: SkipPrivate, Message: "[youtube] a2: Private video"},
+	}
+	if j.Skipped != 3 || !slices.Equal(j.SkippedVideos, want) {
+		t.Errorf("skipped = %d %+v", j.Skipped, j.SkippedVideos)
+	}
+	for i := range maxSkippedVideos + 5 {
+		dl.emit("A", DownloadEvent{Kind: EventSkip, VideoID: "x" + strconv.Itoa(i), Reason: SkipRemoved})
+	}
+	if j := q.State().Running[0]; j.Skipped != maxSkippedVideos+8 || len(j.SkippedVideos) != maxSkippedVideos {
+		t.Errorf("%d skipped, %d listed", j.Skipped, len(j.SkippedVideos))
+	}
+
+	dl.emit("A", DownloadEvent{Kind: EventDone, VideoID: "a3"})
+	dl.finish("A", nil) // YtDlp.Download returns nil when the only failures were skips
+	eventually(t, "A finished", func() bool { return len(q.State().Finished) == 1 })
+	f := q.State().Finished[0]
+	if f.Error != "" || f.Cancelled || f.Downloaded != 2 || f.Remaining != 0 || f.Skipped != maxSkippedVideos+8 ||
+		len(f.SkippedVideos) != maxSkippedVideos || len(f.Errors) != 0 {
+		t.Errorf("finished = %+v", f)
+	}
+}
+
+// TestQueueRequeueUpdatesSkip: a new check of a queued playlist replaces
+// the videos to skip with the ones it found.
+func TestQueueRequeueUpdatesSkip(t *testing.T) {
+	dl := newFakeDownloader()
+	q := NewQueue(dl, 1, nil, nil)
+	defer q.Close()
+	q.Enqueue(qsub("A"), missing("a1"))
+	eventually(t, "A running", func() bool { return dl.isRunning("A") })
+	res := missing("b1")
+	res.skip = []string{"p1"}
+	q.Enqueue(qsub("B"), res)
+	res.skip = []string{"p1", "p2"}
+	q.Enqueue(qsub("B"), res)
+	dl.finish("A", nil)
+	eventually(t, "B running", func() bool { return dl.isRunning("B") })
+	dl.mu.Lock()
+	defer dl.mu.Unlock()
+	if !slices.Equal(dl.skips["B"], []string{"p1", "p2"}) {
+		t.Errorf("skip = %q", dl.skips["B"])
 	}
 }
 

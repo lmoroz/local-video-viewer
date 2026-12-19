@@ -1,9 +1,12 @@
 <script setup>
-  import { ref, computed, onMounted, watch } from 'vue'
-  import { useRouter, onBeforeRouteLeave } from 'vue-router'
+  import { ref, computed, onMounted } from 'vue'
+  import { useRouter } from 'vue-router'
   import api from '@/shared/api'
   import { formatDuration, formatDate, sortVideos } from '@/shared/lib/utils.js'
-  import { sortingOptions, videoProgress } from '@/entities/settings/model/useSettings'
+  import { viewOptions } from '@/entities/settings/model/useSettings'
+  import { videoKey } from '@/entities/video/model/progress'
+  import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
+  import { useScrollRestoration } from '@/shared/lib/scrollRestoration'
 
   const props = defineProps({
     id: String,
@@ -16,30 +19,22 @@
   const loading = ref(true)
   const error = ref(null)
   const clearingCache = ref(false)
-  const sortBy = ref('default') // default, date_asc, date_desc, title_asc, title_desc
+  // Shared with the playlist sidebar of the video page.
+  const sortBy = usePlaylistSort(() => props.id)
 
-  // Load sort order
-  watch(
-    () => props.id,
-    newId => {
-      if (!newId) return
-      const saved = sortingOptions.value[newId]
-      if (saved) {
-        sortBy.value = saved
-      } else {
-        sortBy.value = 'default'
-      }
-    },
-    { immediate: true }
-  )
+  const LAYOUTS = [
+    { value: 'list', label: 'List', icon: 'bi-list-ul' },
+    { value: 'grid', label: 'Grid', icon: 'bi-grid-3x3-gap' }
+  ]
+  const layout = computed({
+    get: () => (viewOptions.value.playlistLayout === 'grid' ? 'grid' : 'list'),
+    set: val => (viewOptions.value.playlistLayout = val)
+  })
 
-  // Save sort order
-  watch(sortBy, newValue => {
-    if (props.id) {
-      if (props.id) {
-        sortingOptions.value[props.id] = newValue
-      }
-    }
+  const videoRoute = video => ({
+    name: 'Video',
+    params: { videoId: videoKey(video), playlistId: props.id },
+    query: { dir: props.dir }
   })
 
   const totalDuration = computed(() => {
@@ -49,6 +44,9 @@
   const sortedVideos = computed(() => {
     return sortVideos(videos.value, sortBy.value)
   })
+
+  // Back from a video returns to where the list was scrolled.
+  useScrollRestoration(() => !loading.value)
 
   onMounted(async () => {
     try {
@@ -63,26 +61,12 @@
       playlistTitle.value = response.data.title || props.id
 
       document.title = playlistTitle.value
-
-      // Restore scroll position
-      setTimeout(() => {
-        const savedScroll = sessionStorage.getItem(`scroll-pos-${props.id}`)
-        if (savedScroll) {
-          window.scrollTo(0, parseInt(savedScroll))
-          sessionStorage.removeItem(`scroll-pos-${props.id}`)
-        }
-      }, 100)
     } catch (err) {
       console.error(err)
       error.value = 'Failed to load videos'
     } finally {
       loading.value = false
     }
-  })
-
-  onBeforeRouteLeave((to, from, next) => {
-    sessionStorage.setItem(`scroll-pos-${props.id}`, window.scrollY)
-    next()
   })
 
   const handleClearCache = async () => {
@@ -118,12 +102,12 @@
 <template>
   <div class="min-h-screen">
     <StickyHeader
-      :to="{ name: 'Home', query: { dir: props.dir } }"
       :page-title="playlistTitle"
       :dir="props.dir"
       :page-descr="dir || '/'" />
 
-    <div class="max-w-7xl mx-auto p-8 pt-6">
+    <!-- pb-24: the end of the list scrolls clear of the fixed Clear-cache button (the row stars sit on the right) -->
+    <div class="max-w-7xl mx-auto p-8 pt-6 pb-24">
       <div
         v-if="loading"
         class="text-center py-12">
@@ -139,9 +123,9 @@
       <div
         v-else
         class="flex flex-col lg:flex-row gap-8">
-        <!-- Sidebar -->
-        <div class="lg:w-1/4 h-full">
-          <div class="bg-linear-to-b from-gray-800/95 to-transparent rounded-xl p-4 sticky top-24 h-80 max-h-80">
+        <!-- Sidebar: the column stretches to the list height, so the card (sort, layout) stays in view while scrolling -->
+        <div class="lg:w-1/4">
+          <div class="bg-linear-to-b from-gray-800/95 to-transparent rounded-xl p-4 sticky top-24 min-h-80">
             <div class="aspect-video bg-gray-700 rounded-lg overflow-hidden mb-4">
               <img
                 v-if="videos.length > 0 && videos[0].thumbnail"
@@ -157,84 +141,110 @@
             <p class="text-gray-400">{{ videos.length }} videos</p>
             <p class="text-gray-400 text-sm">{{ formatDuration(totalDuration) }}</p>
 
-            <div class="mt-6 flex items-center justify-center text-gray-300 gap-3">
-              <label class="text-2xl font-medium"><i class="bi bi-filter" /></label>
-              <div class="relative">
-                <select
-                  v-model="sortBy"
-                  class="bg-gray-900/95 border-gray-800 rounded-md shadow-sm focus:border-blue-500 focus:ring-blue-500 appearance-none py-2 pl-3 pr-10">
-                  <option value="default">Default (Position)</option>
-                  <option value="date_desc">Date (Newest first)</option>
-                  <option value="date_asc">Date (Oldest first)</option>
-                  <option value="title_asc">Title (A-Z)</option>
-                  <option value="title_desc">Title (Z-A)</option>
-                </select>
-                <div class="pointer-events-none absolute inset-y-0 right-0 flex items-center px-2 text-gray-400">
-                  <i class="bi bi-chevron-down" />
-                </div>
-              </div>
+            <PlaylistSortSelect
+              :playlist-id="props.id"
+              class="mt-6 justify-center" />
+
+            <div
+              class="mt-4 flex items-center justify-center gap-1"
+              role="group"
+              aria-label="Layout">
+              <button
+                v-for="option in LAYOUTS"
+                :key="option.value"
+                type="button"
+                :title="option.label"
+                :aria-pressed="layout === option.value"
+                class="w-10 h-9 rounded-md transition-colors"
+                :class="layout === option.value ? 'bg-blue-600 text-white' : 'bg-gray-900/95 text-gray-400 hover:text-white'"
+                @click="layout = option.value">
+                <i
+                  class="bi"
+                  :class="option.icon" />
+              </button>
             </div>
           </div>
         </div>
 
-        <!-- Video List -->
-        <div class="lg:w-3/4">
-          <div class="space-y-4">
-            <router-link
+        <!-- Video Grid: the card look of the Home video grid; columns follow the width of this column -->
+        <div
+          v-if="layout === 'grid'"
+          class="lg:w-3/4 @container">
+          <div class="grid grid-cols-1 @lg:grid-cols-2 @2xl:grid-cols-3 gap-6">
+            <ListCard
               v-for="video in sortedVideos"
               :key="video.originalIndex"
-              :to="{
-                name: 'Video',
-                params: { videoId: video.id || video.filename, playlistId: props.id },
-                query: { dir: props.dir }
-              }"
-              class="shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex cursor-pointer">
-              <!-- Numbering -->
-              <div class="w-12 flex-shrink-0 flex items-center justify-center text-gray-500 font-mono text-lg font-bold">
-                {{ video.originalIndex + 1 }}
-              </div>
+              :data="video"
+              :position="video.originalIndex + 1"
+              :playlist-title="playlistTitle"
+              :to="videoRoute(video)" />
+          </div>
+        </div>
 
-              <!-- Thumbnail -->
-              <div class="w-48 flex-shrink-0 bg-gray-700 relative overflow-hidden">
-                <img
-                  v-if="video.thumbnail"
-                  :src="api.getFileUrl(video.thumbnail)"
-                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                <div
-                  v-else
-                  class="w-full h-full flex items-center justify-center text-gray-400">
-                  <i class="bi bi-play-circle text-3xl" />
+        <!-- Video List -->
+        <div
+          v-else
+          class="lg:w-3/4">
+          <div class="space-y-4">
+            <div
+              v-for="video in sortedVideos"
+              :key="video.originalIndex"
+              class="star-host relative">
+              <router-link
+                :to="videoRoute(video)"
+                class="shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex cursor-pointer pe-12">
+                <!-- Numbering -->
+                <div class="w-12 flex-shrink-0 flex items-center justify-center text-gray-500 font-mono text-lg font-bold">
+                  {{ video.originalIndex + 1 }}
                 </div>
-                <div
-                  v-if="videoProgress[video.id] && video.duration > 0"
-                  class="absolute bottom-0 left-0 h-1 bg-red-600 z-10"
-                  :style="{ width: Math.min((videoProgress[video.id] / video.duration) * 100, 100) + '%' }" />
-                <div class="absolute bottom-1 right-1 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
-                  {{ formatDuration(video.duration) }}
-                </div>
-              </div>
 
-              <!-- Info -->
-              <div class="p-4 flex-grow flex flex-col justify-center">
-                <h3 class="font-semibold text-white text-lg mb-1 group-hover:text-blue-400 transition-colors line-clamp-2">
-                  {{ video.title }}
-                </h3>
-                <div class="flex items-center gap-3 text-sm text-gray-400">
-                  <span
-                    v-if="video.uploader"
-                    class="flex items-center gap-1">
-                    <i class="bi bi-person" />
-                    {{ video.uploader }}
-                  </span>
-                  <span
-                    v-if="video.upload_date"
-                    class="flex items-center gap-1">
-                    <i class="bi bi-calendar" />
-                    {{ formatDate(video.upload_date) }}
-                  </span>
+                <!-- Thumbnail -->
+                <div class="w-48 flex-shrink-0 bg-gray-700 relative overflow-hidden">
+                  <img
+                    v-if="video.thumbnail"
+                    :src="api.getFileUrl(video.thumbnail)"
+                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  <div
+                    v-else
+                    class="w-full h-full flex items-center justify-center text-gray-400">
+                    <i class="bi bi-play-circle text-3xl" />
+                  </div>
+                  <VideoProgress :video="video" />
+                  <div class="absolute bottom-2 right-1 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
+                    {{ formatDuration(video.duration) }}
+                  </div>
                 </div>
-              </div>
-            </router-link>
+
+                <!-- Info -->
+                <div class="p-4 flex-grow flex flex-col justify-center">
+                  <h3 class="font-semibold text-white text-lg mb-1 group-hover:text-blue-400 transition-colors line-clamp-2">
+                    {{ video.title }}
+                  </h3>
+                  <div class="flex items-center gap-3 text-sm text-gray-400">
+                    <span
+                      v-if="video.uploader"
+                      class="flex items-center gap-1">
+                      <i class="bi bi-person" />
+                      {{ video.uploader }}
+                    </span>
+                    <span
+                      v-if="video.upload_date"
+                      class="flex items-center gap-1">
+                      <i class="bi bi-calendar" />
+                      {{ formatDate(video.upload_date) }}
+                    </span>
+                  </div>
+                </div>
+              </router-link>
+              <!-- Over the right end of the row (pe-12), a sibling of the link: no button inside a link -->
+              <StarToggle
+                :video="video"
+                :dir="props.dir"
+                :playlist-id="props.id"
+                :playlist-title="playlistTitle"
+                reveal
+                class="absolute right-3 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
         </div>
       </div>

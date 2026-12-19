@@ -2,7 +2,7 @@
   import { ref, watch, nextTick, onMounted } from 'vue'
   import api from '@/shared/api'
   import { formatDuration, formatDate } from '@/shared/lib/utils.js'
-  import { videoProgress } from '@/entities/settings/model/useSettings'
+  import { isVideoFor, videoKey } from '@/entities/video/model/progress'
 
   const props = defineProps({
     videos: {
@@ -24,17 +24,20 @@
     autoPlay: {
       type: Boolean,
       default: false
+    },
+    // Owned by the video page: it also turns shuffle off when the sort order changes.
+    shuffled: {
+      type: Boolean,
+      default: false
     }
   })
 
   const emit = defineEmits(['update:autoPlay', 'shuffle'])
 
-  const isShuffled = ref(false)
   const itemRefs = ref({})
 
   const toggleShuffle = () => {
-    isShuffled.value = !isShuffled.value
-    emit('shuffle', isShuffled.value)
+    emit('shuffle', !props.shuffled)
   }
 
   const updateAutoPlay = e => {
@@ -59,25 +62,32 @@
 <template>
   <div
     class="chapters lg:w-96 bg-linear-to-b from-gray-900/95 to-transparent border border-gray-600 overflow-hidden flex-shrink-0 custom-scrollbar rounded-xl flex flex-col">
-    <div class="p-4 border-b border-gray-700 font-semibold bg-gray-900/95 flex items-center justify-between sticky top-0 z-10">
-      <span>Playlist ({{ videos.length }})</span>
-      <div class="flex items-center gap-2">
-        <button
-          @click="toggleShuffle"
-          class="p-2 rounded hover:bg-gray-700 transition-colors"
-          :class="{ 'text-blue-400': isShuffled, 'text-gray-400': !isShuffled }"
-          title="Shuffle">
-          <i class="bi bi-shuffle" />
-        </button>
-        <label class="flex items-center gap-2 cursor-pointer text-sm text-gray-300 hover:text-white select-none">
-          <input
-            type="checkbox"
-            :checked="autoPlay"
-            @change="updateAutoPlay"
-            class="rounded bg-gray-700 border-gray-600 text-blue-600 focus:ring-blue-500" />
-          Auto-play
-        </label>
+    <div class="p-4 border-b border-gray-700 font-semibold bg-gray-900/95 flex flex-col gap-2 sticky top-0 z-10">
+      <div class="flex items-center justify-between">
+        <span>Playlist ({{ videos.length }})</span>
+        <div class="flex items-center gap-2">
+          <button
+            @click="toggleShuffle"
+            class="p-2 rounded hover:bg-gray-700 transition-colors"
+            :class="{ 'text-blue-400': shuffled, 'text-gray-400': !shuffled }"
+            title="Shuffle">
+            <i class="bi bi-shuffle" />
+          </button>
+          <label class="flex items-center gap-2 cursor-pointer text-sm text-gray-300 hover:text-white select-none">
+            <input
+              type="checkbox"
+              :checked="autoPlay"
+              @change="updateAutoPlay"
+              class="rounded bg-gray-700 border-gray-600 text-blue-600 focus:ring-blue-500" />
+            Auto-play
+          </label>
+        </div>
       </div>
+      <PlaylistSortSelect
+        :playlist-id="playlistId"
+        compact
+        class="font-normal"
+        :class="{ 'opacity-60': shuffled }" />
     </div>
     <div class="overflow-y-auto custom-scrollbar flex-1">
       <router-link
@@ -85,16 +95,17 @@
         :key="video.originalIndex"
         :ref="
           el => {
-            if (el) itemRefs[String(video.id || video.filename)] = el.$el
+            if (el) itemRefs[videoKey(video)] = el.$el
           }
         "
         :to="{
           name: 'Video',
-          params: { videoId: video.id || video.filename, playlistId: playlistId },
+          params: { videoId: videoKey(video), playlistId: playlistId },
           query: { dir: dir }
         }"
+        replace
         class="flex gap-3 p-3 hover:bg-gray-700/50 transition-colors border-b border-gray-700/30 last:border-0 group"
-        :class="{ 'bg-blue-900/20 border-l-2 border-l-blue-500': String(video.id || video.filename) === String(currentVideoId) }">
+        :class="{ 'bg-blue-900/20 border-l-2 border-l-blue-500': isVideoFor(video, currentVideoId) }">
         <div class="w-24 aspect-video bg-gray-800 rounded overflow-hidden flex-shrink-0 relative">
           <img
             v-if="video.thumbnail"
@@ -105,11 +116,10 @@
             class="w-full h-full flex items-center justify-center text-gray-500">
             <i class="bi bi-play-circle" />
           </div>
-          <div
-            v-if="videoProgress[video.id] && video.duration > 0"
-            class="absolute bottom-0 left-0 h-1 bg-red-600 z-10"
-            :style="{ width: Math.min((videoProgress[video.id] / video.duration) * 100, 100) + '%' }" />
-          <div class="absolute bottom-0.5 right-0.5 bg-black/80 text-white text-[10px] px-1 rounded font-mono">
+          <VideoProgress
+            :video="video"
+            compact />
+          <div class="absolute bottom-2 right-0.5 bg-black/80 text-white text-[10px] px-1 rounded font-mono">
             {{ formatDuration(video.duration) }}
           </div>
         </div>
@@ -117,8 +127,8 @@
           <div
             class="text-sm font-medium group-hover:text-blue-300 transition-colors"
             :class="{
-              'text-blue-400': String(video.id || video.filename) === String(currentVideoId),
-              'text-gray-200': String(video.id || video.filename) !== String(currentVideoId)
+              'text-blue-400': isVideoFor(video, currentVideoId),
+              'text-gray-200': !isVideoFor(video, currentVideoId)
             }">
             {{ video.title }}
           </div>

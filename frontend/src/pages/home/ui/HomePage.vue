@@ -1,9 +1,10 @@
 <script setup>
   import { ref, watch, onMounted, computed } from 'vue'
-  import { useRouter, useRoute, onBeforeRouteLeave } from 'vue-router'
+  import { useRouter, useRoute } from 'vue-router'
   import api from '@/shared/api'
   import { settings, viewOptions } from '@/entities/settings/model/useSettings'
   import { normalizePath } from '@/shared/lib/libraryPath'
+  import { useScrollRestoration } from '@/shared/lib/scrollRestoration'
 
   defineOptions({
     name: 'HomePage'
@@ -49,21 +50,8 @@
     set: val => (viewOptions.value.searchGroup = val)
   })
 
-  // Scroll Restoration
-  const restoreScroll = () => {
-    setTimeout(() => {
-      const savedScroll = sessionStorage.getItem('home-scroll-pos')
-      if (savedScroll) {
-        window.scrollTo(0, parseInt(savedScroll))
-        sessionStorage.removeItem('home-scroll-pos')
-      }
-    }, 100)
-  }
-
-  onBeforeRouteLeave((to, from, next) => {
-    sessionStorage.setItem('home-scroll-pos', window.scrollY)
-    next()
-  })
+  // Back from a video returns to where the tab was scrolled (each tab and query is its own URL).
+  useScrollRestoration(() => !loading.value)
 
   const groupVideoList = (list, groupBy) => {
     if (groupBy === 'none') {
@@ -222,6 +210,8 @@
     if (query.trim()) {
       currentTab.value = TABS.SEARCH
       performSearch(query, currentPath.value)
+      // In the URL, so Back from a video returns to these results and its label names them.
+      router.replace({ query: { ...route.query, tab: TABS.SEARCH, q: query } })
     }
   }
 
@@ -249,23 +239,21 @@
     }
   }
 
-  // Watch for route query changes (e.g. Browser Back/Forward)
-  watch(
-    () => route.query.tab,
-    newTab => {
-      if (newTab && Object.values(TABS).includes(newTab)) {
-        if (currentTab.value !== newTab) {
-          currentTab.value = newTab
-          // Trigger data load if needed
-          if (newTab === TABS.VIDEOS && allVideos.value.length === 0) loadAllVideos(currentPath.value)
-          if (newTab === TABS.SEARCH && searchQuery.value) performSearch(searchQuery.value, currentPath.value)
-        }
-      } else if (!newTab && currentTab.value !== TABS.PLAYLISTS) {
-        // Default to Playlists if no tab param
-        currentTab.value = TABS.PLAYLISTS
-      }
+  // The tab and the search query live in the URL (Back/Forward, the header search). The page is kept alive, so the
+  // routes of other pages are skipped: they would flip the tab while the page fades out.
+  watch([() => route.name, () => route.query.tab, () => route.query.q], () => {
+    if (route.name !== 'Home') return
+    const tab = Object.values(TABS).includes(route.query.tab) ? route.query.tab : TABS.PLAYLISTS
+    const query = route.query.q
+    if (tab === TABS.SEARCH && query && query !== searchQuery.value) {
+      searchQuery.value = query
+      performSearch(query, currentPath.value)
     }
-  )
+    if (tab !== currentTab.value) {
+      currentTab.value = tab
+      if (tab === TABS.VIDEOS && allVideos.value.length === 0) loadAllVideos(currentPath.value)
+    }
+  })
 
   watch(
     () => currentPath.value,
@@ -301,21 +289,7 @@
         await performSearch(queryParam, savedPath)
       }
     }
-
-    // Attempt scroll restoration after data load
-    restoreScroll()
   })
-
-  // Watch for search query changes in URL
-  watch(
-    () => route.query.q,
-    newQuery => {
-      if (newQuery && currentTab.value === TABS.SEARCH) {
-        searchQuery.value = newQuery
-        performSearch(newQuery, currentPath.value)
-      }
-    }
-  )
 </script>
 
 <template>

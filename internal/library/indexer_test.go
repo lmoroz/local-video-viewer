@@ -237,6 +237,58 @@ func TestScanPlaylistVideos(t *testing.T) {
 	}
 }
 
+func TestVideoID(t *testing.T) {
+	for _, tc := range []struct {
+		meta Metadata
+		name string
+		want string
+	}{
+		{Metadata{ID: "fromInfo"}, "001 - Clip [bracket].mp4", "fromInfo"},
+		{Metadata{}, "001 - Clip [abc_DEF-123].mkv", "abc_DEF-123"},
+		{Metadata{}, "001 - Clip [first] [second].mp4", "first"}, // the rule of the playlist ID too
+		{Metadata{}, "001 - Clip [not an id].mp4", ""},
+		{Metadata{}, "plain.mp4", ""},
+	} {
+		if got := videoID(tc.meta, tc.name); got != tc.want {
+			t.Errorf("videoID(%+v, %q) = %q, want %q", tc.meta, tc.name, got, tc.want)
+		}
+	}
+}
+
+// A video without an info file had its [ID] in the Videos and Search lists but
+// no ID on the playlist page, so it got two keys (routes, progress, favorites).
+func TestVideoIDSameInEveryList(t *testing.T) {
+	root := t.TempDir()
+	tree(t, root, map[string]string{
+		"P/000 - P [pl1].info.json":        `{"id":"pl1","title":"P"}`,
+		"P/001 - No info [abc-123].mkv":    "",
+		"P/002 - Info [bracket].mp4":       "",
+		"P/002 - Info [bracket].info.json": `{"id":"fromInfo"}`,
+		"P/003 - Plain.mp4":                "",
+	})
+	ix := newTestIndexer(t, 0)
+	ctx := context.Background()
+	page, err := ix.ScanPlaylistVideos(ctx, root, "pl1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	all, err := ix.ScanAllVideos(ctx, root)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := map[string]string{"001 - No info [abc-123].mkv": "abc-123", "002 - Info [bracket].mp4": "fromInfo", "003 - Plain.mp4": ""}
+	for list, videos := range map[string][]Video{"playlist": page.Videos, "all videos": all} {
+		if len(videos) != len(want) {
+			t.Fatalf("%s: %d videos, want %d", list, len(videos), len(want))
+		}
+		for _, v := range videos {
+			if id, ok := want[v.Filename]; !ok || v.ID != id {
+				t.Errorf("%s: %s has ID %q, want %q", list, v.Filename, v.ID, id)
+			}
+		}
+	}
+}
+
 func TestScanPlaylistVideosErrors(t *testing.T) {
 	root := t.TempDir()
 	tree(t, root, map[string]string{"P/000 - P [pl1].info.json": `{}`})

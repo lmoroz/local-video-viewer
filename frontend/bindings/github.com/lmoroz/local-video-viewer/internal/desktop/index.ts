@@ -3,9 +3,11 @@
 
 import * as DialogService from "./dialogservice.js";
 import * as DownloadService from "./downloadservice.js";
+import * as FavoritesService from "./favoritesservice.js";
 import * as WindowService from "./windowservice.js";
 export {
     DialogService,
     DownloadService,
+    FavoritesService,
     WindowService
 };
