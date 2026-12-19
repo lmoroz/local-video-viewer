@@ -6,7 +6,7 @@
   import api from '@/shared/api'
   import { formatTime } from '@/shared/lib/utils.js'
   import { settings, videoProgress } from '@/entities/settings/model/useSettings'
-  import { isWatchedAt, videoKey } from '@/entities/video/model/progress'
+  import { isVideoFor, isWatchedAt, savedProgress, videoKey } from '@/entities/video/model/progress'
 
   const props = defineProps({
     videoData: {
@@ -97,7 +97,7 @@
   let loadedVideo = null
   let startedAtRequest = false
   // The route's video ID is the yt-dlp ID, else the file name (videoKey); an older link may name a file.
-  const isRequestFor = (request, video) => Boolean(request && video && (request.videoId === video.id || request.videoId === video.filename))
+  const isRequestFor = (request, video) => Boolean(request) && isVideoFor(video, request.videoId)
 
   // The wrapper holds the video and the custom controls, so both go fullscreen;
   // Wails turns HTML fullscreen into window fullscreen.
@@ -124,7 +124,7 @@
       return
     }
     if (startedAtRequest) return
-    const savedTime = videoProgress.value[id]
+    const savedTime = savedProgress(props.videoData)
     if (savedTime) {
       console.log('%c[VideoPlayer] restoreVideoProgress', 'color: yellow', id, savedTime)
       const time = parseFloat(savedTime)

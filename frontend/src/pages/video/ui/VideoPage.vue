@@ -4,7 +4,7 @@
   import { useElementSize } from '@vueuse/core'
   import api from '@/shared/api'
   import { settings } from '@/entities/settings/model/useSettings'
-  import { markWatched, videoKey } from '@/entities/video/model/progress'
+  import { isVideoFor, markWatched, videoKey } from '@/entities/video/model/progress'
   import {
     addBookmark,
     bookmarksOf,
@@ -76,7 +76,7 @@
   })
 
   const currentVideoIndex = computed(() => {
-    return displayVideos.value.findIndex(v => v.id === props.videoId || v.filename === props.videoId)
+    return displayVideos.value.findIndex(v => isVideoFor(v, props.videoId))
   })
 
   const handleShuffle = shuffledState => {
@@ -111,11 +111,18 @@
     }
   }
 
+  // Why the route's video cannot be shown: '' while it loads or plays, 'video' when the playlist has no such video
+  // (renamed, deleted, an old link), 'playlist' when the playlist or its library folder cannot be read.
+  const unavailable = ref('')
+  let loadId = 0
   const loadVideoData = async () => {
     if (!props.playlistId || !props.dir) return
 
+    // Routes change faster than the playlist loads (autoplay, the sidebar): only the latest load counts.
+    const id = ++loadId
     try {
       const response = await api.getPlaylistDetails(props.playlistId, props.dir)
+      if (id !== loadId) return
       const mappedVideos = response.data.videos.map((v, i) => {
         return {
           ...v,
@@ -126,10 +133,17 @@
       playlistVideos.value = mappedVideos
       playlistTitle.value = response.data.title || props.playlistId
 
-      const found = playlistVideos.value.find(v => v.id === props.videoId || v.filename === props.videoId)
-      if (found) videoData.value = found
+      // The page is reused for the next route (the mini-player's page among them): a video that is not found must
+      // not leave the previous one on screen under the new route.
+      const found = playlistVideos.value.find(v => isVideoFor(v, props.videoId))
+      videoData.value = found ?? null
+      unavailable.value = found ? '' : 'video'
     } catch (err) {
+      if (id !== loadId) return
       console.error('Failed to load video data', err)
+      playlistVideos.value = []
+      videoData.value = null
+      unavailable.value = 'playlist'
     }
   }
 
@@ -143,11 +157,12 @@
 
   // The window title names the page in view: the router resets it on every navigation, and in the
   // mini-player the overlay page is the one in view.
+  const UNAVAILABLE_TITLES = { video: 'Video not found', playlist: 'Playlist not found' }
   const applyTitle = () => {
-    const title = videoData.value?.title
+    const title = videoData.value?.title || UNAVAILABLE_TITLES[unavailable.value]
     if (title && !isMini.value) document.title = title
   }
-  watch([() => videoData.value?.title, isMini], applyTitle, { immediate: true })
+  watch([() => videoData.value?.title, isMini, unavailable], applyTitle, { immediate: true })
 
   // ?t= (a bookmark opened from Favorites): the player starts there instead of the saved position, or seeks when it
   // already plays that video (the one in the mini-player). The query then leaves the history entry, so coming back
@@ -226,7 +241,7 @@
       class="overflow-hidden"
       :class="theatreMode ? 'grid gap-y-6 -mt-6 lg:grid-cols-[minmax(0,1fr)_25.75rem] lg:gap-x-9' : 'flex flex-col lg:flex-row gap-9 px-7'">
       <!-- Left Column: Video + Info (Scrollable) -->
-      <div :class="theatreMode ? 'contents' : 'flex-1 bg-black custom-scrollbar'">
+      <div :class="theatreMode ? 'contents' : ['flex-1 custom-scrollbar', videoData ? 'bg-black' : 'self-start']">
         <!-- Player Section -->
         <VideoPlayer
           v-if="videoData"
@@ -270,6 +285,20 @@
             </button>
           </template>
         </VideoInfo>
+
+        <div
+          v-if="!videoData && unavailable"
+          class="video-unavailable flex flex-col items-center justify-center gap-3 rounded-xl border border-gray-800 bg-gray-900/60 px-6 py-16 text-center"
+          :class="{ 'col-span-full mx-7': theatreMode }"
+          role="alert">
+          <i class="bi bi-exclamation-triangle text-4xl text-amber-400" />
+          <p class="text-lg font-semibold">{{ unavailable === 'video' ? 'Video not found' : 'The playlist cannot be opened' }}</p>
+          <p class="max-w-xl text-sm text-gray-400">
+            <template v-if="unavailable === 'video'">This playlist has no such video: its file may have been renamed or deleted.</template>
+            <template v-else>The playlist or its library folder is not found.</template>
+          </p>
+          <p class="max-w-xl font-mono text-xs break-all text-gray-500">{{ videoId }}</p>
+        </div>
       </div>
 
       <div
