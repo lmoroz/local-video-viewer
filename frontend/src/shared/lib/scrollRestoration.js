@@ -8,7 +8,8 @@ import { useRouter } from 'vue-router'
 //
 // A bare scrollTop does not survive leaving the page: the cards use `content-visibility: auto`, so a card off screen
 // is 2 px tall until it is rendered, and the same scrollTop lands rows away (measured in #52). The position is kept as
-// an anchor as well: the first in-app link at the top of the view and its offset; restoring scrolls it back there.
+// an anchor as well: the first in-app link at the top of the view (its href and which of the links with that href it
+// is) and its offset; restoring scrolls it back there.
 
 const positions = new Map() // route full path -> { top, anchor } of the wrapper when that page was left
 let pending = null // { path, position }: what the page a Back/Forward navigation leads to restores
@@ -23,11 +24,16 @@ const scrollWrapperTo = top => {
 // Links of the page content; the sticky header has links too.
 const contentLinks = el => [...el.querySelectorAll('a[href^="#/"]')].filter(a => !a.closest('.sticky'))
 
+// A playlist can list the same video twice (same href), so the anchor keeps which of the links with its href it is.
 const findAnchor = el => {
   const top = el.getBoundingClientRect().top
+  const seen = new Map() // href -> links with it so far
   for (const link of contentLinks(el)) {
+    const href = link.getAttribute('href')
+    const occurrence = seen.get(href) ?? 0
+    seen.set(href, occurrence + 1)
     const rect = link.getBoundingClientRect()
-    if (rect.height > 0 && rect.bottom > top) return { href: link.getAttribute('href'), offset: rect.top - top }
+    if (rect.height > 0 && rect.bottom > top) return { href, occurrence, offset: rect.top - top }
   }
   return null
 }
@@ -35,7 +41,8 @@ const findAnchor = el => {
 // Puts the anchor back at its offset. Rows around it render (and grow) after the scroll, so it is repeated over a few
 // frames until it holds.
 const alignAnchor = (el, anchor, frames = 10) => {
-  const link = contentLinks(el).find(a => a.getAttribute('href') === anchor.href)
+  const links = contentLinks(el).filter(a => a.getAttribute('href') === anchor.href)
+  const link = links[anchor.occurrence] ?? links.at(-1)
   if (!link) return
   const delta = link.getBoundingClientRect().top - el.getBoundingClientRect().top - anchor.offset
   if (Math.abs(delta) >= 1) el.scrollTop += delta
