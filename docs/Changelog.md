@@ -22,9 +22,12 @@ The frontend refactor ([#45](https://github.com/lmoroz/local-video-viewer/issues
 - Double-click on the title bar maximizes/restores the window, and dragging a maximized window restores it; the main window reopens with its saved size, position and maximized state (`internal/windowstate`, `window.v1.json`), falling back to the default centred window when the saved place is off the monitors ([#47](https://github.com/lmoroz/local-video-viewer/issues/47)).
 - A dark "orbit" space backdrop on every page, animated only on Home and paused while the window is minimised or covered and under `prefers-reduced-motion` ([#58](https://github.com/lmoroz/local-video-viewer/issues/58)).
 - The download queue counts skipped private, deleted, members-only and not yet started videos ("N skipped", the list in the tooltip) ([#57](https://github.com/lmoroz/local-video-viewer/issues/57)).
+- An entry unstarred on the Favorites page stays in place with "Removed · Undo" (a deleted bookmark with "Deleted · Undo") until the page is left ([#77](https://github.com/lmoroz/local-video-viewer/issues/77)).
 
 ### Changed
 
+- Times read the YouTube way everywhere: `0:50`, `1:40`, `1:02:03` ([#77](https://github.com/lmoroz/local-video-viewer/issues/77)).
+- The Downloads filter matches titles and folders by substring, and a playlist ID or URL only as a whole ([#75](https://github.com/lmoroz/local-video-viewer/issues/75)).
 - Mute is separate from the volume and remembered (`settings.muted`): unmuting restores the previous volume instead of setting it to 100 % ([#48](https://github.com/lmoroz/local-video-viewer/issues/48)).
 - The fullscreen button on the controls bar toggles theatre mode; in fullscreen it reads "Exit full screen (f)" ([#49](https://github.com/lmoroz/local-video-viewer/issues/49)).
 - Shorter sort labels (Playlist order, Newest first, Oldest first, Title A–Z, Title Z–A); choosing a sort turns shuffle off, and the sort control is dimmed while shuffle is on ([#50](https://github.com/lmoroz/local-video-viewer/issues/50)).
@@ -45,6 +48,8 @@ The frontend refactor ([#45](https://github.com/lmoroz/local-video-viewer/issues
 - Scroll restoration on Home read and wrote `window.scrollY`, while the pages scroll in `div.wrapper`; the kept-alive Home page switched tabs while fading out to a video; a failed navigation (a click on the current video) reset the window title ([#52](https://github.com/lmoroz/local-video-viewer/issues/52)).
 - Private and deleted videos (untitled in the yt-dlp 2026.12 listing) were counted as missing, and downloads failed on them with errors ([#57](https://github.com/lmoroz/local-video-viewer/issues/57)).
 - The Downloads table header did not stick (it sat in an `overflow-x-auto` container), and the sidebar jumped by 8 px at the end of the scroll ([#56](https://github.com/lmoroz/local-video-viewer/issues/56)).
+- Back restored the playlist scroll a row too high when the playlist lists one video twice; the Back label on Downloads and Favorites named the previous video after autoplay in the mini-player; the Downloads sidebar slid under the page header; the right window edge and the bottom-right corner did not resize the window (the scrollbar took the press; also in 2.6.0) ([#75](https://github.com/lmoroz/local-video-viewer/issues/75)).
+- Two quick clicks on stars on the Favorites page removed two entries; a store write could fail with "Access is denied" when another process held the file for a moment, and the change was lost (writes are retried now, in every store); a video without `*.info.json` had different IDs in the video list and in its playlist, and the video page kept showing the previous video when the requested one was not found ([#77](https://github.com/lmoroz/local-video-viewer/issues/77)).
 
 ### Security
 
