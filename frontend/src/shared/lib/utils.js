@@ -17,15 +17,22 @@ const trimText = (text, len = 55) => {
   return text.length > len ? text.slice(0, len - 1) + ' …' : text
 }
 
+const HTML_ESCAPES = { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }
+const escapeHtml = text => text.replace(/[&<>"']/g, ch => HTML_ESCAPES[ch])
+
+// Descriptions come from uploaders and are rendered with v-html: every piece of
+// text is escaped, and only http(s) URLs become links (escaped in href and text).
 const formatDescription = text => {
   if (!text) return ''
-  const matches = text.match(/(https?:\/\/\S+)/g)
-  if (!matches) return text
-  Array.from(matches).forEach(linkUrl => {
-    const linkText = trimText(linkUrl)
-    text = text.replace(linkUrl, `<a href="${linkUrl}" target="_blank" rel="noopener" class="text-blue-700">${linkText}</a>`)
-  })
-  return text.replace(/\n/g, '<br>')
+  return text
+    .split(/(https?:\/\/\S+)/gi)
+    .map((part, i) =>
+      i % 2 === 1
+        ? `<a href="${escapeHtml(part)}" target="_blank" rel="noopener" class="text-blue-700">${escapeHtml(trimText(part))}</a>`
+        : escapeHtml(part)
+    )
+    .join('')
+    .replace(/\r?\n/g, '<br>')
 }
 const formatTime = seconds => {
   if (!seconds && seconds !== 0) return '0:00'
