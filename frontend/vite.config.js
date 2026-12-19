@@ -10,7 +10,7 @@ import wails from '@wailsio/runtime/plugins/vite'
 const csp = `
   <meta http-equiv="Content-Security-Policy" content="
     default-src 'self';
-    script-src 'self' 'unsafe-inline';
+    script-src 'self';
     style-src 'self' 'unsafe-inline' https://fonts.googleapis.com;
     font-src 'self' data: https://fonts.gstatic.com;
     img-src 'self' data: http://127.0.0.1:*;
