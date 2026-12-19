@@ -20,6 +20,11 @@
     currentChapterName: {
       type: String,
       default: ''
+    },
+    // Theatre mode: the page lays the player out full width; the player drops its frame.
+    theatre: {
+      type: Boolean,
+      default: false
     }
   })
 
@@ -57,6 +62,10 @@
   // Wails turns HTML fullscreen into window fullscreen.
   const { isFullscreen, toggle: toggleFullscreenState } = useFullscreen(playerRoot)
 
+  const frameClass = computed(() => {
+    if (isFullscreen.value) return 'is-fullscreen'
+    return props.theatre ? '' : 'border border-gray-800 rounded-xl'
+  })
   const controlsVisible = computed(() => showControls.value || !isPlaying.value || showSpeedMenu.value)
   const shownVolume = computed(() => (isMuted.value ? 0 : volume.value))
 
@@ -373,7 +382,7 @@
   <div
     ref="playerRoot"
     class="chapters relative aspect-video w-full overflow-hidden bg-black"
-    :class="[isFullscreen ? 'is-fullscreen' : 'border border-gray-800 rounded-xl', { 'pointer-idle': isPointerIdle }]"
+    :class="[frameClass, { 'pointer-idle': isPointerIdle }]"
     @mousemove="handleMouseMove"
     @mouseleave="handleMouseLeave">
     <div class="absolute inset-0 rounded-lg">
@@ -525,16 +534,25 @@
                 </div>
               </div>
             </div>
+            <!-- Theatre mode; fullscreen is on F, F11 and a double-click, so in fullscreen this button leaves it -->
             <button
+              v-if="isFullscreen"
               @click="toggleFullscreen"
               class="hover:text-blue-400 transition-colors"
-              :title="isFullscreen ? 'Exit full screen (f)' : 'Full screen (f)'">
+              title="Exit full screen (f)">
+              <i class="bi bi-fullscreen-exit text-xl" />
+            </button>
+            <button
+              v-else
+              @click="emit('toggleTheatre')"
+              class="hover:text-blue-400 transition-colors"
+              :title="theatre ? 'Default view (t)' : 'Theatre mode (t)'">
               <i
-                v-if="!isFullscreen"
-                class="bi bi-fullscreen text-xl" />
+                v-if="!theatre"
+                class="bi bi-arrows-expand-vertical text-xl" />
               <i
                 v-else
-                class="bi bi-fullscreen-exit text-xl" />
+                class="bi bi-arrows-collapse-vertical text-xl" />
             </button>
           </div>
         </div>
