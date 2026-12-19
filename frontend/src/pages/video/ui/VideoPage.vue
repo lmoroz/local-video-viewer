@@ -7,6 +7,7 @@
   import { markWatched, videoKey } from '@/entities/video/model/progress'
   import { sortVideos } from '@/shared/lib/utils.js'
   import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
+  import { useMiniPlayer } from '@/features/mini-player/model/useMiniPlayer'
 
   const props = defineProps({
     videoId: String,
@@ -15,6 +16,8 @@
   })
 
   const router = useRouter()
+  // Behind an overlay page (Downloads) the page stays mounted and only its player shows, in the corner.
+  const { isMini, expand: expandMiniPlayer, close: closeMiniPlayer, playNext: playNextInMiniPlayer } = useMiniPlayer()
   const videoPlayerRef = ref(null)
   const videoData = ref(null)
   const playlistTitle = ref('')
@@ -84,11 +87,14 @@
       const nextIndex = currentVideoIndex.value + 1
       if (nextIndex < displayVideos.value.length) {
         const nextVideo = displayVideos.value[nextIndex]
-        router.push({
+        const next = {
           name: 'Video',
           params: { videoId: videoKey(nextVideo), playlistId: props.playlistId },
           query: { dir: props.dir }
-        })
+        }
+        // Navigating would take the user off the overlay page.
+        if (isMini.value) playNextInMiniPlayer(next)
+        else router.push(next)
       }
     }
   }
@@ -109,10 +115,7 @@
       playlistTitle.value = response.data.title || props.playlistId
 
       const found = playlistVideos.value.find(v => v.id === props.videoId || v.filename === props.videoId)
-      if (found) {
-        videoData.value = found
-        document.title = videoData.value.title
-      }
+      if (found) videoData.value = found
     } catch (err) {
       console.error('Failed to load video data', err)
     }
@@ -125,10 +128,18 @@
   }
 
   watch(() => [props.playlistId, props.dir, props.videoId], loadVideoData, { deep: true, immediate: true })
+
+  // The window title names the page in view: the router resets it on every navigation, and in the
+  // mini-player the overlay page is the one in view.
+  watch([() => videoData.value?.title, isMini], ([title, mini]) => {
+    if (title && !mini) document.title = title
+  }, { immediate: true })
 </script>
 
 <template>
-  <div class="text-white">
+  <div
+    class="text-white"
+    :class="{ 'mini-host': isMini }">
     <StickyHeader
       ref="headerRef"
       :to="{
@@ -157,15 +168,18 @@
           :chapters="chapters"
           :current-chapter-name="currentChapterName"
           :theatre="theatreMode"
-          :class="theatreMode ? 'col-span-full' : 'max-height'"
-          :style="theatreMode ? { maxHeight: theatreMaxHeight } : null"
+          :mini="isMini"
+          :class="isMini ? 'mini-player' : theatreMode ? 'col-span-full' : 'max-height'"
+          :style="theatreMode && !isMini ? { maxHeight: theatreMaxHeight } : null"
           @timeupdate="t => (currentTime = t)"
           @durationchange="d => (duration = d)"
           @play="isPlaying = true"
           @pause="isPlaying = false"
           @ended="handleVideoEnd"
           @toggleChapters="chaptersVisible = !chaptersVisible"
-          @toggleTheatre="theatreMode = !theatreMode" />
+          @toggleTheatre="theatreMode = !theatreMode"
+          @expand="expandMiniPlayer"
+          @close="closeMiniPlayer" />
 
         <!-- Info Section (Below player) -->
         <VideoInfo
@@ -204,5 +218,28 @@
 <style scoped>
   .max-height {
     max-height: calc(100vh - 200px);
+  }
+
+  /* Mini-player: the page stays in the document (its <video> keeps playing) but takes no room and is not
+     seen; only the player shows, fixed in the corner. visibility, because display: none on an ancestor
+     would hide the fixed player too; overflow does not clip a fixed descendant. No ancestor of the player
+     may get a transform, filter or backdrop-filter: fixed would then be relative to that ancestor. */
+  .mini-host {
+    visibility: hidden;
+    height: 0;
+    overflow: hidden;
+  }
+
+  /* Below the title bar (z-index 9999), above the pages' sticky headers (z-50). */
+  .mini-player {
+    position: fixed;
+    right: 1.5rem;
+    bottom: 1.5rem;
+    z-index: 60;
+    width: 20rem;
+    visibility: visible;
+    box-shadow:
+      0 10px 30px rgb(0 0 0 / 0.6),
+      0 0 0 1px rgb(255 255 255 / 0.08);
   }
 </style>
