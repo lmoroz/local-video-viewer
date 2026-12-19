@@ -2,7 +2,7 @@
   import { ref, watch, nextTick, onMounted } from 'vue'
   import api from '@/shared/api'
   import { formatDuration, formatDate } from '@/shared/lib/utils.js'
-  import { videoProgress } from '@/entities/settings/model/useSettings'
+  import { videoKey } from '@/entities/video/model/progress'
 
   const props = defineProps({
     videos: {
@@ -95,16 +95,16 @@
         :key="video.originalIndex"
         :ref="
           el => {
-            if (el) itemRefs[String(video.id || video.filename)] = el.$el
+            if (el) itemRefs[videoKey(video)] = el.$el
           }
         "
         :to="{
           name: 'Video',
-          params: { videoId: video.id || video.filename, playlistId: playlistId },
+          params: { videoId: videoKey(video), playlistId: playlistId },
           query: { dir: dir }
         }"
         class="flex gap-3 p-3 hover:bg-gray-700/50 transition-colors border-b border-gray-700/30 last:border-0 group"
-        :class="{ 'bg-blue-900/20 border-l-2 border-l-blue-500': String(video.id || video.filename) === String(currentVideoId) }">
+        :class="{ 'bg-blue-900/20 border-l-2 border-l-blue-500': videoKey(video) === String(currentVideoId) }">
         <div class="w-24 aspect-video bg-gray-800 rounded overflow-hidden flex-shrink-0 relative">
           <img
             v-if="video.thumbnail"
@@ -115,11 +115,10 @@
             class="w-full h-full flex items-center justify-center text-gray-500">
             <i class="bi bi-play-circle" />
           </div>
-          <div
-            v-if="videoProgress[video.id] && video.duration > 0"
-            class="absolute bottom-0 left-0 h-1 bg-red-600 z-10"
-            :style="{ width: Math.min((videoProgress[video.id] / video.duration) * 100, 100) + '%' }" />
-          <div class="absolute bottom-0.5 right-0.5 bg-black/80 text-white text-[10px] px-1 rounded font-mono">
+          <VideoProgress
+            :video="video"
+            compact />
+          <div class="absolute bottom-2 right-0.5 bg-black/80 text-white text-[10px] px-1 rounded font-mono">
             {{ formatDuration(video.duration) }}
           </div>
         </div>
@@ -127,8 +126,8 @@
           <div
             class="text-sm font-medium group-hover:text-blue-300 transition-colors"
             :class="{
-              'text-blue-400': String(video.id || video.filename) === String(currentVideoId),
-              'text-gray-200': String(video.id || video.filename) !== String(currentVideoId)
+              'text-blue-400': videoKey(video) === String(currentVideoId),
+              'text-gray-200': videoKey(video) !== String(currentVideoId)
             }">
             {{ video.title }}
           </div>

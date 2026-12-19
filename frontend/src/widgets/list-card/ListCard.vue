@@ -2,7 +2,6 @@
   import { computed } from 'vue'
   import api from '@/shared/api'
   import { formatDuration, formatDate } from '@/shared/lib/utils.js'
-  import { videoProgress } from '@/entities/settings/model/useSettings'
 
   const props = defineProps({
     data: {
@@ -25,12 +24,6 @@
   const imageUrl = computed(() => {
     const path = props.isPlaylist ? props.data.cover : props.data.thumbnail
     return path ? api.getFileUrl(path) : null
-  })
-
-  const progressPercentage = computed(() => {
-    if (props.isPlaylist || !props.data.duration || !videoProgress.value[props.data.id]) return 0
-    const percent = (videoProgress.value[props.data.id] / props.data.duration) * 100
-    return Math.min(percent, 100)
   })
 </script>
 
@@ -83,10 +76,7 @@
               {{ position }}
             </div>
 
-            <div
-              v-if="progressPercentage > 0"
-              class="progress-bar"
-              :style="{ width: `${progressPercentage}%` }" />
+            <VideoProgress :video="data" />
 
             <div class="badge badge--bottom-right font-mono">
               {{ formatDuration(data.duration) }}
@@ -256,9 +246,5 @@
 
   .badge--top-left {
     @apply top-2 left-2;
-  }
-
-  .progress-bar {
-    @apply absolute bottom-0 left-0 h-1.5 bg-red-600 z-20;
   }
 </style>

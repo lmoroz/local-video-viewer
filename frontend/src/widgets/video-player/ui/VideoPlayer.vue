@@ -5,6 +5,7 @@
   import api from '@/shared/api'
   import { formatTime } from '@/shared/lib/utils.js'
   import { settings, videoProgress } from '@/entities/settings/model/useSettings'
+  import { isWatchedAt, videoKey } from '@/entities/video/model/progress'
 
   const props = defineProps({
     videoData: {
@@ -39,14 +40,14 @@
   let controlsTimeout = null
 
   const restoreVideoProgress = () => {
-    const id = props.videoData.id || props.videoData.filename
+    const id = videoKey(props.videoData)
     const savedTime = videoProgress.value[id]
     if (savedTime) {
       console.log('%c[VideoPlayer] restoreVideoProgress', 'color: yellow', id, savedTime)
       const time = parseFloat(savedTime)
       const newDuration = player.value.duration()
-      // If within 30 seconds of end, start from beginning
-      if (time < newDuration - 10) player.value.currentTime(time - 10)
+      // A watched video (the same rule as the "watched" mark on cards) starts from the beginning
+      if (newDuration > 0 && !isWatchedAt(time, newDuration)) player.value.currentTime(time - 10)
     }
   }
 
@@ -67,7 +68,7 @@
     currentTime.value = time
     // Save progress
     if (time > 0) {
-      const id = props.videoData.id || props.videoData.filename
+      const id = videoKey(props.videoData)
       videoProgress.value[id] = time
     }
     emit('timeupdate', time)

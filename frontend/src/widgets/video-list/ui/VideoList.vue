@@ -1,7 +1,5 @@
 <script setup>
-  import api from '@/shared/api'
-  import { formatDuration } from '@/shared/lib/utils.js'
-  import { videoProgress } from '@/entities/settings/model/useSettings'
+  import { videoKey } from '@/entities/video/model/progress'
 
   defineProps({
     videos: {
@@ -50,11 +48,11 @@
     class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 2xl:grid-cols-5 gap-6">
     <ListCard
       v-for="video in videos"
-      :key="video.id || video.filename"
+      :key="videoKey(video)"
       :data="video"
       :to="{
         name: 'Video',
-        params: { videoId: video.id || video.filename, playlistId: video.playlistId },
+        params: { videoId: videoKey(video), playlistId: video.playlistId },
         query: { dir: currentPath }
       }" />
   </div>
