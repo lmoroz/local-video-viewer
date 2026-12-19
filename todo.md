@@ -22,17 +22,18 @@
 
 ## Frontend refactor ([#45](https://github.com/lmoroz/local-video-viewer/issues/45))
 
-- [ ] #46 Fix `npm audit` findings (21, 2 critical, as of 2026-12-19)
-- [ ] #47 Window: double-click the title bar to maximize/restore, remember size and position
-- [ ] #48 Player: fullscreen keeps the custom controls, F11 and YouTube shortcuts, volume on the mouse wheel
-- [ ] #49 Video page: theatre mode (the current fullscreen button toggles it)
-- [ ] #50 Playlist: one sort control on the playlist page and the video page, kept in sync; grid view
-- [ ] #51 Progress: keep finished videos as watched
-- [ ] #52 Navigation: Back returns to where the first video was opened; scroll restoration
-- [ ] #53 Mini-player: keep the video playing on the Downloads page
-- [ ] #54 Favorites: store and bound service (Go)
-- [ ] #55 Favorites: favorite videos and timecode bookmarks UI
-- [ ] #56 Downloads page: sort by title or by folder, sticky toolbar and table header
-- [ ] #57 Downloads: skip private and deleted videos instead of reporting them as errors
-- [ ] #58 Backdrop: dark cosmic theme with a light animation on Home
-- [ ] #59 Docs and version 2.7.0
+- [x] #46 Fix `npm audit` findings (21, 2 critical, as of 2026-12-19)
+- [x] #47 Window: double-click the title bar to maximize/restore, remember size and position
+- [x] #48 Player: fullscreen keeps the custom controls, F11 and YouTube shortcuts, volume on the mouse wheel
+- [x] #49 Video page: theatre mode (the current fullscreen button toggles it)
+- [x] #50 Playlist: one sort control on the playlist page and the video page, kept in sync; grid view
+- [x] #51 Progress: keep finished videos as watched
+- [x] #52 Navigation: Back returns to where the first video was opened; scroll restoration
+- [x] #53 Mini-player: keep the video playing on the Downloads page
+- [x] #54 Favorites: store and bound service (Go)
+- [x] #55 Favorites: favorite videos and timecode bookmarks UI
+- [x] #56 Downloads page: sort by title or by folder, sticky toolbar and table header
+- [x] #57 Downloads: skip private and deleted videos instead of reporting them as errors
+- [x] #58 Backdrop: dark cosmic theme with a light animation on Home
+- [x] #63 Security: escape video descriptions, tighten the CSP
+- [x] #59 Docs and version 2.7.0
