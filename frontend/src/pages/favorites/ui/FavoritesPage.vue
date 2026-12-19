@@ -198,8 +198,8 @@
                       ? 'px-3 bg-red-700 text-white text-sm hover:bg-red-600'
                       : 'w-9 text-gray-400 hover:text-red-400 hover:bg-gray-700/70'
                   "
-                  :title="row.entry.bookmarks?.length ? 'Remove from favorites with its bookmarks' : 'Remove from favorites'"
-                  :aria-label="row.entry.bookmarks?.length ? 'Remove from favorites with its bookmarks' : 'Remove from favorites'"
+                  :title="row.entry.bookmarks?.length ? 'Remove with its bookmarks' : 'Remove from favorites'"
+                  :aria-label="row.entry.bookmarks?.length ? 'Remove with its bookmarks' : 'Remove from favorites'"
                   @click="remove(row)">
                   <i class="bi bi-trash" />
                   <span v-if="confirmingRemoval === row.key">

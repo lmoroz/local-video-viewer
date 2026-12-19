@@ -20,15 +20,10 @@ const register = async (dir, playlistIds) => {
   return false
 }
 
-// Resolves to true once files inside `dir` can be served. A failure is not kept: the folder may come back later.
+// Resolves to true once files inside `dir` can be served. A failure is kept for the session as well: a library folder
+// that is gone (a drive unplugged) would otherwise cost failed requests, logged as 404s, on every visit to Favorites.
 export const ensureLibraryAccess = (dir, playlistIds) => {
   const key = dir.toLowerCase()
-  if (!registered.has(key)) {
-    const request = register(dir, playlistIds).then(ok => {
-      if (!ok) registered.delete(key)
-      return ok
-    })
-    registered.set(key, request)
-  }
+  if (!registered.has(key)) registered.set(key, register(dir, playlistIds))
   return registered.get(key)
 }

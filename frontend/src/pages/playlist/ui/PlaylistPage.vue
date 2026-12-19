@@ -186,63 +186,65 @@
           v-else
           class="lg:w-3/4">
           <div class="space-y-4">
-            <router-link
+            <div
               v-for="video in sortedVideos"
               :key="video.originalIndex"
-              :to="videoRoute(video)"
-              class="shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex cursor-pointer">
-              <!-- Numbering -->
-              <div class="w-12 flex-shrink-0 flex items-center justify-center text-gray-500 font-mono text-lg font-bold">
-                {{ video.originalIndex + 1 }}
-              </div>
-
-              <!-- Thumbnail -->
-              <div class="w-48 flex-shrink-0 bg-gray-700 relative overflow-hidden">
-                <img
-                  v-if="video.thumbnail"
-                  :src="api.getFileUrl(video.thumbnail)"
-                  class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
-                <div
-                  v-else
-                  class="w-full h-full flex items-center justify-center text-gray-400">
-                  <i class="bi bi-play-circle text-3xl" />
+              class="star-host relative">
+              <router-link
+                :to="videoRoute(video)"
+                class="shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex cursor-pointer pe-12">
+                <!-- Numbering -->
+                <div class="w-12 flex-shrink-0 flex items-center justify-center text-gray-500 font-mono text-lg font-bold">
+                  {{ video.originalIndex + 1 }}
                 </div>
-                <VideoProgress :video="video" />
-                <div class="absolute bottom-2 right-1 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
-                  {{ formatDuration(video.duration) }}
-                </div>
-              </div>
 
-              <!-- Info -->
-              <div class="p-4 flex-grow flex flex-col justify-center">
-                <h3 class="font-semibold text-white text-lg mb-1 group-hover:text-blue-400 transition-colors line-clamp-2">
-                  {{ video.title }}
-                </h3>
-                <div class="flex items-center gap-3 text-sm text-gray-400">
-                  <span
-                    v-if="video.uploader"
-                    class="flex items-center gap-1">
-                    <i class="bi bi-person" />
-                    {{ video.uploader }}
-                  </span>
-                  <span
-                    v-if="video.upload_date"
-                    class="flex items-center gap-1">
-                    <i class="bi bi-calendar" />
-                    {{ formatDate(video.upload_date) }}
-                  </span>
+                <!-- Thumbnail -->
+                <div class="w-48 flex-shrink-0 bg-gray-700 relative overflow-hidden">
+                  <img
+                    v-if="video.thumbnail"
+                    :src="api.getFileUrl(video.thumbnail)"
+                    class="w-full h-full object-cover group-hover:scale-105 transition-transform duration-500" />
+                  <div
+                    v-else
+                    class="w-full h-full flex items-center justify-center text-gray-400">
+                    <i class="bi bi-play-circle text-3xl" />
+                  </div>
+                  <VideoProgress :video="video" />
+                  <div class="absolute bottom-2 right-1 bg-black/80 text-white text-xs px-1.5 py-0.5 rounded font-mono">
+                    {{ formatDuration(video.duration) }}
+                  </div>
                 </div>
-              </div>
 
-              <div class="flex-shrink-0 flex items-center pe-3">
-                <StarToggle
-                  :video="video"
-                  :dir="props.dir"
-                  :playlist-id="props.id"
-                  :playlist-title="playlistTitle"
-                  reveal />
-              </div>
-            </router-link>
+                <!-- Info -->
+                <div class="p-4 flex-grow flex flex-col justify-center">
+                  <h3 class="font-semibold text-white text-lg mb-1 group-hover:text-blue-400 transition-colors line-clamp-2">
+                    {{ video.title }}
+                  </h3>
+                  <div class="flex items-center gap-3 text-sm text-gray-400">
+                    <span
+                      v-if="video.uploader"
+                      class="flex items-center gap-1">
+                      <i class="bi bi-person" />
+                      {{ video.uploader }}
+                    </span>
+                    <span
+                      v-if="video.upload_date"
+                      class="flex items-center gap-1">
+                      <i class="bi bi-calendar" />
+                      {{ formatDate(video.upload_date) }}
+                    </span>
+                  </div>
+                </div>
+              </router-link>
+              <!-- Over the right end of the row (pe-12), a sibling of the link: no button inside a link -->
+              <StarToggle
+                :video="video"
+                :dir="props.dir"
+                :playlist-id="props.id"
+                :playlist-title="playlistTitle"
+                reveal
+                class="absolute right-3 top-1/2 -translate-y-1/2" />
+            </div>
           </div>
         </div>
       </div>

@@ -35,117 +35,124 @@
 </script>
 
 <template>
-  <router-link
-    :to="to"
-    class="card group">
+  <!-- The card links to its page; the star lies over the thumbnail as a sibling of the link (no button in a link). -->
+  <div class="card star-host group">
     <!-- Background Noise &amp; Decorators -->
     <div class="card__noise" />
     <div class="card__shine" />
-    <div
-      class="card__media-wrapper"
-      :class="{ 'is-playlist': isPlaylist }">
-      <div class="card__aspect-box">
-        <!-- Playlist Stack Effects -->
-        <template v-if="isPlaylist">
-          <div class="stack-layer stack-layer--back" />
-          <div class="stack-layer stack-layer--middle" />
-        </template>
-
-        <!-- Main Image Container -->
-        <div class="media-container">
-          <img
-            v-if="imageUrl"
-            :src="imageUrl"
-            loading="lazy"
-            decoding="async"
-            alt="cover"
-            class="media-image" />
-
-          <div
-            v-else
-            class="media-placeholder">
-            <i
-              :class="isPlaylist ? 'bi-collection-play text-5xl opacity-50' : 'bi-play-circle text-3xl'"
-              class="bi" />
-          </div>
-
-          <!-- Overlays -->
-          <div
-            v-if="isPlaylist && data.videoCount"
-            class="badge badge--bottom-right">
-            {{ data.videoCount }} videos
-          </div>
-
-          <template v-else-if="!isPlaylist">
-            <div
-              v-if="position !== null"
-              class="badge badge--top-left font-mono">
-              {{ position }}
-            </div>
-
-            <VideoProgress :video="data" />
-
-            <StarToggle
-              v-if="starTarget"
-              :video="data"
-              :dir="starTarget.query?.dir"
-              :playlist-id="starTarget.params.playlistId"
-              :playlist-title="playlistTitle"
-              variant="overlay"
-              reveal
-              class="card__star" />
-
-            <div class="badge badge--bottom-right font-mono">
-              {{ formatDuration(data.duration) }}
-            </div>
-          </template>
-        </div>
-      </div>
-    </div>
-
-    <!-- Info Section -->
-    <div
-      class="card__content"
-      :class="{ 'pt-3': isPlaylist }">
-      <h3
-        class="card__title"
-        :title="title">
-        {{ title }}
-      </h3>
-
+    <router-link
+      :to="to"
+      class="card__link">
       <div
-        v-if="data.playlistName"
-        class="card__subtitle"
-        :title="data.playlistName">
-        <i class="bi bi-folder-fill shrink-0" />
-        <span class="truncate">{{ data.playlistName }}</span>
+        class="card__media-wrapper"
+        :class="{ 'is-playlist': isPlaylist }">
+        <div class="card__aspect-box">
+          <!-- Playlist Stack Effects -->
+          <template v-if="isPlaylist">
+            <div class="stack-layer stack-layer--back" />
+            <div class="stack-layer stack-layer--middle" />
+          </template>
+
+          <!-- Main Image Container -->
+          <div class="media-container">
+            <img
+              v-if="imageUrl"
+              :src="imageUrl"
+              loading="lazy"
+              decoding="async"
+              alt="cover"
+              class="media-image" />
+
+            <div
+              v-else
+              class="media-placeholder">
+              <i
+                :class="isPlaylist ? 'bi-collection-play text-5xl opacity-50' : 'bi-play-circle text-3xl'"
+                class="bi" />
+            </div>
+
+            <!-- Overlays -->
+            <div
+              v-if="isPlaylist && data.videoCount"
+              class="badge badge--bottom-right">
+              {{ data.videoCount }} videos
+            </div>
+
+            <template v-else-if="!isPlaylist">
+              <div
+                v-if="position !== null"
+                class="badge badge--top-left font-mono">
+                {{ position }}
+              </div>
+
+              <VideoProgress :video="data" />
+
+              <div class="badge badge--bottom-right font-mono">
+                {{ formatDuration(data.duration) }}
+              </div>
+            </template>
+          </div>
+        </div>
       </div>
 
-      <!-- Footer Meta -->
-      <div class="card__footer">
-        <div
-          v-if="data.uploader"
-          class="meta-row text-gray-300">
-          <i class="bi bi-person shrink-0" />
-          <span class="truncate">{{ data.uploader }}</span>
-        </div>
+      <!-- Info Section -->
+      <div
+        class="card__content"
+        :class="{ 'pt-3': isPlaylist }">
+        <h3
+          class="card__title"
+          :title="title">
+          {{ title }}
+        </h3>
 
         <div
-          v-if="isPlaylist"
-          class="meta-row text-xs">
-          <span class="tag-updated">Updated</span>
-          <span>{{ new Date(data.updatedAt).toLocaleDateString() }}</span>
+          v-if="data.playlistName"
+          class="card__subtitle"
+          :title="data.playlistName">
+          <i class="bi bi-folder-fill shrink-0" />
+          <span class="truncate">{{ data.playlistName }}</span>
         </div>
 
-        <div
-          v-else-if="data.upload_date"
-          class="meta-row">
-          <i class="bi bi-calendar3 shrink-0" />
-          <span>{{ formatDate(data.upload_date) }}</span>
+        <!-- Footer Meta -->
+        <div class="card__footer">
+          <div
+            v-if="data.uploader"
+            class="meta-row text-gray-300">
+            <i class="bi bi-person shrink-0" />
+            <span class="truncate">{{ data.uploader }}</span>
+          </div>
+
+          <div
+            v-if="isPlaylist"
+            class="meta-row text-xs">
+            <span class="tag-updated">Updated</span>
+            <span>{{ new Date(data.updatedAt).toLocaleDateString() }}</span>
+          </div>
+
+          <div
+            v-else-if="data.upload_date"
+            class="meta-row">
+            <i class="bi bi-calendar3 shrink-0" />
+            <span>{{ formatDate(data.upload_date) }}</span>
+          </div>
         </div>
       </div>
+    </router-link>
+
+    <!-- Over the thumbnail: the same box as .card__aspect-box of a video card -->
+    <div
+      v-if="starTarget"
+      class="card__overlay">
+      <StarToggle
+        :video="data"
+        :dir="starTarget.query?.dir"
+        :playlist-id="starTarget.params.playlistId"
+        :playlist-title="playlistTitle"
+        variant="overlay"
+        reveal
+        class="card__star" />
     </div>
-  </router-link>
+  </div>
 </template>
 
 <style scoped>
@@ -158,6 +165,10 @@
     @apply hover:-translate-y-1 hover:shadow-md;
     contain: content;
     content-visibility: auto;
+  }
+
+  .card__link {
+    @apply flex flex-col flex-grow;
   }
 
   .card__noise {
@@ -265,9 +276,14 @@
     @apply top-2 left-2;
   }
 
+  /* The thumbnail's box over the link, above the decorators (z-30); only the star takes clicks. */
+  .card__overlay {
+    @apply absolute inset-x-0 top-0 aspect-video pointer-events-none;
+    z-index: 40;
+  }
+
   /* Bottom left, clear of the progress bar; the duration is bottom right, the watched mark top right. */
   .card__star {
-    @apply absolute bottom-3 left-2;
-    z-index: 20;
+    @apply absolute bottom-3 left-2 pointer-events-auto;
   }
 </style>
