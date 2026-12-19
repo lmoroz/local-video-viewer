@@ -113,7 +113,11 @@ func main() {
 		})
 	}
 
-	app.Window.NewWithOptions(desktop.WindowOptions("/"))
+	// The main window reopens where it was closed; it is created once the app
+	// runs, so its exact saved bounds can be applied before it is shown.
+	app.Event.OnApplicationEvent(events.Common.ApplicationStarted, func(*application.ApplicationEvent) {
+		desktop.OpenMainWindow(app, "/", paths.DataDir, slog.Default())
+	})
 
 	err = app.Run()
 	shutdown()
