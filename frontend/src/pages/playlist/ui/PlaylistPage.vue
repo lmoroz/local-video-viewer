@@ -132,8 +132,8 @@
       <div
         v-else
         class="flex flex-col lg:flex-row gap-8">
-        <!-- Sidebar -->
-        <div class="lg:w-1/4 h-full">
+        <!-- Sidebar: the column stretches to the list height, so the card (sort, layout) stays in view while scrolling -->
+        <div class="lg:w-1/4">
           <div class="bg-linear-to-b from-gray-800/95 to-transparent rounded-xl p-4 sticky top-24 min-h-80">
             <div class="aspect-video bg-gray-700 rounded-lg overflow-hidden mb-4">
               <img
