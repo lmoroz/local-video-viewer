@@ -80,6 +80,37 @@
 
   const formatTime = iso => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')
 
+  // Why a video was skipped (the Go side's Skip* reasons): the short group for the count, the long form for the tooltip.
+  const SKIP_GROUPS = {
+    unavailable: 'private/deleted',
+    private: 'private/deleted',
+    removed: 'private/deleted',
+    upcoming: 'not started',
+    'members-only': 'members-only'
+  }
+  const SKIP_REASONS = {
+    unavailable: 'Private or deleted',
+    private: 'Private',
+    removed: 'Deleted or removed',
+    upcoming: 'Not started yet',
+    'members-only': 'Members only'
+  }
+
+  const skippedLabel = job => {
+    const groups = [...new Set((job.skippedVideos || []).map(v => SKIP_GROUPS[v.reason] || v.reason))]
+    return `${job.skipped} skipped${groups.length ? ` (${groups.join(', ')})` : ''}`
+  }
+
+  const skippedTooltip = job => {
+    const videos = job.skippedVideos || []
+    const lines = videos.map(v => {
+      const name = v.title && v.id ? `${v.title} [${v.id}]` : v.title || v.id
+      return `${SKIP_REASONS[v.reason] || v.reason}: ${name}`
+    })
+    if (job.skipped > videos.length) lines.push(`…and ${job.skipped - videos.length} more`)
+    return ['yt-dlp passed over videos nobody can download now:', ...lines].join('\n')
+  }
+
   const cancel = async id => {
     try {
       await DownloadService.Cancel(id)
@@ -147,6 +178,13 @@
             v-else
             class="h-full bg-blue-500 transition-[width] duration-300"
             :style="{ width: percent(job.current) + '%' }" />
+        </div>
+        <div
+          v-if="job.skipped"
+          class="mt-2 text-xs text-gray-500 flex items-center gap-1.5 w-fit max-w-full cursor-default"
+          :title="skippedTooltip(job)">
+          <i class="bi bi-skip-forward" />
+          <span class="truncate">{{ skippedLabel(job) }}</span>
         </div>
         <ul
           v-if="job.errors.length"
@@ -217,6 +255,13 @@
               {{ job.cancelled ? 'stopped' : `${job.downloaded} downloaded` }}{{ job.remaining ? `, ${job.remaining} left` : '' }}
               · {{ formatTime(job.finishedAt) }}
             </span>
+          </div>
+          <div
+            v-if="job.skipped"
+            class="text-xs text-gray-500 pl-7 flex items-center gap-1.5 w-fit max-w-full cursor-default"
+            :title="skippedTooltip(job)">
+            <i class="bi bi-skip-forward" />
+            <span class="truncate">{{ skippedLabel(job) }}</span>
           </div>
           <div
             v-if="job.error"
