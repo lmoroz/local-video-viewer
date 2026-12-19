@@ -2,7 +2,7 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
-## [2.7.0] — 2026-12-19
+## [2.7.0] — 2026-12-19 16:08
 
 The frontend refactor ([#45](https://github.com/lmoroz/local-video-viewer/issues/45)).
 
