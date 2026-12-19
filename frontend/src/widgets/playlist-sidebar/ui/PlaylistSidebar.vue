@@ -24,17 +24,20 @@
     autoPlay: {
       type: Boolean,
       default: false
+    },
+    // Owned by the video page: it also turns shuffle off when the sort order changes.
+    shuffled: {
+      type: Boolean,
+      default: false
     }
   })
 
   const emit = defineEmits(['update:autoPlay', 'shuffle'])
 
-  const isShuffled = ref(false)
   const itemRefs = ref({})
 
   const toggleShuffle = () => {
-    isShuffled.value = !isShuffled.value
-    emit('shuffle', isShuffled.value)
+    emit('shuffle', !props.shuffled)
   }
 
   const updateAutoPlay = e => {
@@ -59,25 +62,32 @@
 <template>
   <div
     class="chapters lg:w-96 bg-linear-to-b from-gray-900/95 to-transparent border border-gray-600 overflow-hidden flex-shrink-0 custom-scrollbar rounded-xl flex flex-col">
-    <div class="p-4 border-b border-gray-700 font-semibold bg-gray-900/95 flex items-center justify-between sticky top-0 z-10">
-      <span>Playlist ({{ videos.length }})</span>
-      <div class="flex items-center gap-2">
-        <button
-          @click="toggleShuffle"
-          class="p-2 rounded hover:bg-gray-700 transition-colors"
-          :class="{ 'text-blue-400': isShuffled, 'text-gray-400': !isShuffled }"
-          title="Shuffle">
-          <i class="bi bi-shuffle" />
-        </button>
-        <label class="flex items-center gap-2 cursor-pointer text-sm text-gray-300 hover:text-white select-none">
-          <input
-            type="checkbox"
-            :checked="autoPlay"
-            @change="updateAutoPlay"
-            class="rounded bg-gray-700 border-gray-600 text-blue-600 focus:ring-blue-500" />
-          Auto-play
-        </label>
+    <div class="p-4 border-b border-gray-700 font-semibold bg-gray-900/95 flex flex-col gap-2 sticky top-0 z-10">
+      <div class="flex items-center justify-between">
+        <span>Playlist ({{ videos.length }})</span>
+        <div class="flex items-center gap-2">
+          <button
+            @click="toggleShuffle"
+            class="p-2 rounded hover:bg-gray-700 transition-colors"
+            :class="{ 'text-blue-400': shuffled, 'text-gray-400': !shuffled }"
+            title="Shuffle">
+            <i class="bi bi-shuffle" />
+          </button>
+          <label class="flex items-center gap-2 cursor-pointer text-sm text-gray-300 hover:text-white select-none">
+            <input
+              type="checkbox"
+              :checked="autoPlay"
+              @change="updateAutoPlay"
+              class="rounded bg-gray-700 border-gray-600 text-blue-600 focus:ring-blue-500" />
+            Auto-play
+          </label>
+        </div>
       </div>
+      <PlaylistSortSelect
+        :playlist-id="playlistId"
+        compact
+        class="font-normal"
+        :class="{ 'opacity-60': shuffled }" />
     </div>
     <div class="overflow-y-auto custom-scrollbar flex-1">
       <router-link
