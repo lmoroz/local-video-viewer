@@ -105,7 +105,18 @@
     return !!c && (!!c.error || c.folderMismatch)
   }
 
-  const byName = (a, b) => a.parentDir.localeCompare(b.parentDir) || (a.title || a.playlistId).localeCompare(b.title || b.playlistId)
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' })
+  const titleOf = sub => sub.title || sub.playlistId
+  const byTitle = (a, b) => collator.compare(titleOf(a), titleOf(b))
+  const byFolder = (a, b) => collator.compare(a.parentDir, b.parentDir)
+  // The order with no sort chosen, and the tie-breaker of the other sorts.
+  const byName = (a, b) => byFolder(a, b) || byTitle(a, b)
+
+  // Text sorts: the comparator and its tie-breaker.
+  const TEXT_SORTS = {
+    title: [byTitle, byFolder],
+    folder: [byFolder, byTitle]
+  }
 
   const sortValue = (sub, key) => (key === 'checked' ? (sub.lastCheck ? Date.parse(sub.lastCheck.at) : null) : count(sub, key))
 
@@ -123,6 +134,8 @@
     const key = sortKey.value
     return list.slice().sort((a, b) => {
       if (!key) return byName(a, b)
+      const text = TEXT_SORTS[key]
+      if (text) return (sortDesc.value ? -text[0](a, b) : text[0](a, b)) || text[1](a, b)
       const va = sortValue(a, key)
       const vb = sortValue(b, key)
       // Unknown values go last in both directions.
@@ -131,19 +144,24 @@
     })
   })
 
-  // Click: sort by the column (largest first); again: smallest first; a third time: back to by name.
+  // Click: sort by the column (numbers and dates largest first, text A to Z);
+  // again: the other way; a third time: back to the default order.
   const sortBy = key => {
+    const firstDesc = !TEXT_SORTS[key]
     if (sortKey.value !== key) {
       sortKey.value = key
-      sortDesc.value = true
-    } else if (sortDesc.value) {
-      sortDesc.value = false
+      sortDesc.value = firstDesc
+    } else if (sortDesc.value === firstDesc) {
+      sortDesc.value = !firstDesc
     } else {
       sortKey.value = ''
     }
   }
 
   const sortIcon = key => (sortKey.value !== key ? '' : sortDesc.value ? 'bi-caret-down-fill' : 'bi-caret-up-fill')
+
+  /** @returns {'ascending' | 'descending' | undefined} */
+  const ariaSort = (...keys) => (keys.includes(sortKey.value) ? (sortDesc.value ? 'descending' : 'ascending') : undefined)
 
   const counts = computed(() => ({
     all: subscriptions.value.length,
@@ -254,38 +272,87 @@
         <thead class="text-left text-[11px] leading-tight uppercase text-gray-500 align-bottom">
           <tr>
             <th
-              class="py-2 pr-3 cursor-pointer select-none hover:text-gray-300"
-              title="Sort by folder and title"
-              @click="sortKey = ''">
-              Playlist
+              scope="col"
+              class="py-2 pr-3"
+              :aria-sort="ariaSort('title', 'folder')">
+              <button
+                type="button"
+                class="sort-button cursor-pointer select-none rounded-sm hover:text-gray-300 focus-visible:outline-2 focus-visible:outline-blue-500"
+                title="Sort by title; click again to reverse, a third time for the default order (folder, then title)"
+                @click="sortBy('title')">
+                Title
+                <i
+                  class="bi"
+                  :class="sortIcon('title')"
+                  aria-hidden="true" />
+              </button>
+              <span
+                class="mx-1 text-gray-600"
+                aria-hidden="true">
+                /
+              </span>
+              <button
+                type="button"
+                class="sort-button cursor-pointer select-none rounded-sm hover:text-gray-300 focus-visible:outline-2 focus-visible:outline-blue-500"
+                title="Sort by folder; click again to reverse, a third time for the default order (folder, then title)"
+                @click="sortBy('folder')">
+                Folder
+                <i
+                  class="bi"
+                  :class="sortIcon('folder')"
+                  aria-hidden="true" />
+              </button>
             </th>
             <th
-              class="py-2 pr-2 cursor-pointer select-none hover:text-gray-300"
-              title="When the playlist was last checked; click to sort"
-              @click="sortBy('checked')">
-              Checked
-              <i
-                class="bi"
-                :class="sortIcon('checked')" />
+              scope="col"
+              class="py-2 pr-2"
+              :aria-sort="ariaSort('checked')">
+              <button
+                type="button"
+                class="sort-button cursor-pointer select-none rounded-sm hover:text-gray-300 focus-visible:outline-2 focus-visible:outline-blue-500"
+                title="When the playlist was last checked; click to sort"
+                @click="sortBy('checked')">
+                Checked
+                <i
+                  class="bi"
+                  :class="sortIcon('checked')"
+                  aria-hidden="true" />
+              </button>
             </th>
             <th
               v-for="col in COLUMNS"
               :key="col.key"
-              class="py-2 pr-2 text-right cursor-pointer select-none hover:text-gray-300"
-              :title="`${col.title}; click to sort`"
-              @click="sortBy(col.key)">
-              <i
-                class="bi"
-                :class="sortIcon(col.key)" />
-              {{ col.label }}
+              scope="col"
+              class="py-2 pr-2 text-right"
+              :aria-sort="ariaSort(col.key)">
+              <button
+                type="button"
+                class="sort-button cursor-pointer select-none rounded-sm hover:text-gray-300 focus-visible:outline-2 focus-visible:outline-blue-500"
+                :title="`${col.title}; click to sort`"
+                @click="sortBy(col.key)">
+                <i
+                  class="bi"
+                  :class="sortIcon(col.key)"
+                  aria-hidden="true" />
+                {{ col.label }}
+              </button>
             </th>
-            <th class="py-2 pl-2 pr-2">Status</th>
             <th
+              scope="col"
+              class="py-2 pl-2 pr-2">
+              Status
+            </th>
+            <th
+              scope="col"
               class="py-2 pr-1 text-center"
               title="Download new videos automatically after a check">
               Auto
             </th>
-            <th class="py-2" />
+            <th
+              scope="col"
+              class="py-2">
+              <span class="sr-only">Actions</span>
+            </th>
           </tr>
         </thead>
         <tbody class="divide-y divide-gray-800">
@@ -396,5 +463,10 @@
   .path {
     direction: rtl;
     text-align: left;
+  }
+
+  .sort-button {
+    text-transform: inherit;
+    text-align: inherit;
   }
 </style>
