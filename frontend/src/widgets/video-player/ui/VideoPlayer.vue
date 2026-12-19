@@ -25,10 +25,27 @@
     theatre: {
       type: Boolean,
       default: false
+    },
+    // The corner mini-player (the page places it): play/pause and close only, a click on the picture asks
+    // to expand, no shortcuts.
+    mini: {
+      type: Boolean,
+      default: false
     }
   })
 
-  const emit = defineEmits(['timeupdate', 'durationchange', 'ended', 'play', 'pause', 'fullscreenchange', 'toggleChapters', 'toggleTheatre'])
+  const emit = defineEmits([
+    'timeupdate',
+    'durationchange',
+    'ended',
+    'play',
+    'pause',
+    'fullscreenchange',
+    'toggleChapters',
+    'toggleTheatre',
+    'expand',
+    'close'
+  ])
 
   const CONTROLS_HIDE_DELAY = 3000
   // A click on the picture waits this long for a second click, so that a
@@ -60,14 +77,16 @@
 
   // The wrapper holds the video and the custom controls, so both go fullscreen;
   // Wails turns HTML fullscreen into window fullscreen.
-  const { isFullscreen, toggle: toggleFullscreenState } = useFullscreen(playerRoot)
+  const { isFullscreen, toggle: toggleFullscreenState, exit: exitFullscreen } = useFullscreen(playerRoot)
 
   const frameClass = computed(() => {
     if (isFullscreen.value) return 'is-fullscreen'
+    if (props.mini) return 'rounded-xl'
     return props.theatre ? '' : 'border border-gray-800 rounded-xl'
   })
   const controlsVisible = computed(() => showControls.value || !isPlaying.value || showSpeedMenu.value)
   const shownVolume = computed(() => (isMuted.value ? 0 : volume.value))
+  const progressPercent = computed(() => (duration.value > 0 ? Math.min(100, (currentTime.value / duration.value) * 100) : 0))
 
   const restoreVideoProgress = () => {
     const id = videoKey(props.videoData)
@@ -182,6 +201,7 @@
   // cancels it and toggles fullscreen. A double-click slower than CLICK_DELAY
   // (Windows accepts up to 500 ms by default) undoes the first click's toggle.
   const onPictureClick = e => {
+    if (props.mini) return emit('expand')
     if (e.detail > 1) return
     clearTimeout(clickTimeout)
     clickTimeout = setTimeout(() => {
@@ -192,6 +212,7 @@
   }
 
   const onPictureDblclick = () => {
+    if (props.mini) return
     if (clickTimeout) {
       clearTimeout(clickTimeout)
       clickTimeout = null
@@ -328,7 +349,7 @@
   // preventDefault stops Space and the arrows from scrolling the page and
   // Space from also clicking a focused button.
   const onKeydown = e => {
-    if (e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !player.value) return
+    if (props.mini || e.defaultPrevented || e.ctrlKey || e.altKey || e.metaKey || !player.value) return
     const code = e.code || codeFromKey(e.key)
     const action = hotkeys[code]
     if (!action || isTypingTarget(e.target)) return
@@ -357,6 +378,20 @@
 
   watch(isFullscreen, value => emit('fullscreenchange', value))
 
+  // The mini-player sits on top of another page: it leaves fullscreen and drops the full controls' state.
+  watch(
+    () => props.mini,
+    mini => {
+      if (!mini) return
+      showSpeedMenu.value = false
+      hoverTime.value = null
+      isPointerIdle.value = false
+      clearTimeout(clickTimeout)
+      clickTimeout = null
+      if (isFullscreen.value) exitFullscreen().catch(err => console.warn('[VideoPlayer] exit fullscreen failed', err))
+    }
+  )
+
   watch(
     () => props.videoData,
     newData => {
@@ -382,7 +417,7 @@
   <div
     ref="playerRoot"
     class="chapters relative aspect-video w-full overflow-hidden bg-black"
-    :class="[frameClass, { 'pointer-idle': isPointerIdle }]"
+    :class="[frameClass, { 'pointer-idle': isPointerIdle && !mini }]"
     @mousemove="handleMouseMove"
     @mouseleave="handleMouseLeave">
     <div class="absolute inset-0 rounded-lg">
@@ -395,8 +430,49 @@
         @click="onPictureClick"
         @dblclick="onPictureDblclick" />
 
+      <!-- Mini-player controls: a click anywhere else on the picture returns to the video page -->
+      <div
+        v-if="mini"
+        class="group/mini absolute inset-0 cursor-pointer"
+        title="Back to the video page"
+        @click="emit('expand')">
+        <div
+          class="absolute inset-0 bg-black/45 transition-opacity duration-200"
+          :class="isPlaying ? 'opacity-0 group-hover/mini:opacity-100' : 'opacity-100'">
+          <button
+            type="button"
+            class="mini-btn absolute top-1.5 left-1.5"
+            title="Back to the video page"
+            @click.stop="emit('expand')">
+            <i class="bi bi-arrows-angle-expand text-sm" />
+          </button>
+          <button
+            type="button"
+            class="mini-btn absolute top-1.5 right-1.5"
+            title="Close"
+            @click.stop="emit('close')">
+            <i class="bi bi-x-lg text-sm" />
+          </button>
+          <button
+            type="button"
+            class="mini-btn mini-btn-large absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2"
+            :title="isPlaying ? 'Pause' : 'Play'"
+            @click.stop="togglePlay">
+            <i
+              class="bi text-3xl"
+              :class="isPlaying ? 'bi-pause-fill' : 'bi-play-fill'" />
+          </button>
+        </div>
+        <div class="pointer-events-none absolute inset-x-0 bottom-0 h-1 bg-white/20">
+          <div
+            class="h-full bg-red-700"
+            :style="{ width: `${progressPercent}%` }" />
+        </div>
+      </div>
+
       <!-- Custom Controls Overlay -->
       <div
+        v-if="!mini"
         class="absolute bottom-0 left-0 right-0 bg-gradient-to-t from-black/90 to-transparent px-4 py-4 transition-opacity duration-300 flex flex-col gap-2"
         :class="{ 'opacity-0': !controlsVisible, 'opacity-100': controlsVisible }"
         @mouseenter="isOverControls = true"
@@ -582,5 +658,27 @@
   .pointer-idle,
   .pointer-idle * {
     cursor: none;
+  }
+
+  .mini-btn {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 2rem;
+    height: 2rem;
+    border-radius: 9999px;
+    background: rgb(0 0 0 / 0.55);
+    color: white;
+    cursor: pointer;
+    transition: background-color 0.2s;
+  }
+
+  .mini-btn:hover {
+    background: rgb(0 0 0 / 0.85);
+  }
+
+  .mini-btn-large {
+    width: 3.25rem;
+    height: 3.25rem;
   }
 </style>

@@ -54,5 +54,7 @@
     top: var(--sidebar-top);
     max-height: calc(100dvh - var(--title-bar-height) - var(--sidebar-top) - 1.5rem);
     scrollbar-width: thin;
+    /* Room to scroll the last settings above the corner mini-player while it shows. */
+    padding-bottom: var(--mini-player-reserve);
   }
 </style>
