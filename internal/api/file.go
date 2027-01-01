@@ -68,7 +68,7 @@ func (s *Server) openRequested(w http.ResponseWriter, r *http.Request) (*os.File
 		http.Error(w, fileNotFound, http.StatusNotFound)
 		return nil, nil, false
 	}
-	f, err := os.Open(path)
+	f, err := openShared(path)
 	if err != nil {
 		http.Error(w, fileNotFound, http.StatusNotFound)
 		return nil, nil, false

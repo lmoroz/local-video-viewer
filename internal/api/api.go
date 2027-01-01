@@ -166,6 +166,12 @@ func (s *Server) allowed(path string) bool {
 	return false
 }
 
+// Allowed reports whether path is absolute and lies inside a library folder
+// scanned in this session.
+func (s *Server) Allowed(path string) bool {
+	return filepath.IsAbs(path) && s.allowed(resolve(path))
+}
+
 // resolve returns an absolute, cleaned path with symlinks resolved where possible.
 func resolve(p string) string {
 	if abs, err := filepath.Abs(p); err == nil {

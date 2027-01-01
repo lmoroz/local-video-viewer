@@ -2,9 +2,14 @@ package api
 
 import (
 	"bytes"
+	"errors"
 	"fmt"
+	"io"
+	"io/fs"
 	"net/http"
+	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -123,6 +128,52 @@ func TestCapRange(t *testing.T) {
 	for in, want := range tests {
 		if got := capRange(in, size, limit); got != want {
 			t.Errorf("capRange(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+// A video being streamed can be deleted, and the open file keeps its content
+// (on Windows this needs FILE_SHARE_DELETE).
+func TestOpenSharedAllowsDeletion(t *testing.T) {
+	path := filepath.Join(t.TempDir(), strings.Repeat("папка", 20), strings.Repeat("v", 200)+".mkv")
+	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("content"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	f, err := openShared(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer f.Close()
+	if err := os.Rename(path, path+".moved"); err != nil {
+		t.Fatalf("rename while open: %v", err)
+	}
+	if err := os.Remove(path + ".moved"); err != nil {
+		t.Fatalf("delete while open: %v", err)
+	}
+	if data, err := io.ReadAll(f); err != nil || string(data) != "content" {
+		t.Fatalf("read after deletion: %q, %v", data, err)
+	}
+	if _, err := openShared(path); !errors.Is(err, fs.ErrNotExist) {
+		t.Errorf("missing file: err = %v, want fs.ErrNotExist", err)
+	}
+}
+
+func TestAllowed(t *testing.T) {
+	f := newFixture(t)
+	video := filepath.Join(f.root, "P", "a.jpg")
+	if f.srv.Allowed(video) {
+		t.Error("allowed before any scan")
+	}
+	f.scan(t)
+	if !f.srv.Allowed(video) {
+		t.Error("not allowed after the scan")
+	}
+	for _, p := range []string{filepath.Join("P", "a.jpg"), filepath.Join(f.root, "..", "secret.txt"), filepath.Join(f.root+"2", "secret.txt")} {
+		if f.srv.Allowed(p) {
+			t.Errorf("%s is allowed", p)
 		}
 	}
 }
