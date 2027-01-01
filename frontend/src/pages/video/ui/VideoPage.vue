@@ -6,6 +6,7 @@
   import { settings } from '@/entities/settings/model/useSettings'
   import { isVideoFor, markWatched, videoKey } from '@/entities/video/model/progress'
   import { isSamePath, onVideoDeleted, withoutVideo } from '@/entities/video/model/deletion'
+  import { nextVideo } from '@/entities/video/model/nextVideo'
   import {
     addBookmark,
     bookmarksOf,
@@ -77,10 +78,6 @@
     return isShuffled.value ? shuffledVideos.value : sortedVideos.value
   })
 
-  const currentVideoIndex = computed(() => {
-    return displayVideos.value.findIndex(v => isVideoFor(v, props.videoId))
-  })
-
   const handleShuffle = shuffledState => {
     isShuffled.value = shuffledState
     if (isShuffled.value) {
@@ -108,20 +105,17 @@
   const handleVideoEnd = () => {
     // The route's videoId is the progress key the player saves under.
     markWatched(props.videoId, Math.max(duration.value || 0, videoData.value?.duration || 0))
-    if (autoPlay.value) {
-      const nextIndex = currentVideoIndex.value + 1
-      if (nextIndex < displayVideos.value.length) playVideo(displayVideos.value[nextIndex])
-    }
+    const next = autoPlay.value && nextVideo(displayVideos.value, props.videoId)
+    if (next) playVideo(next)
   }
 
   // A deleted video leaves the list, whichever window deleted it. When it is the one in view, the page goes on to the
   // next video with Auto-play on, and back to where the video was opened from with it off or after the last one.
   const deleteDialog = useTemplateRef('deleteDialog')
   onVideoDeleted(({ path }) => {
-    const list = displayVideos.value
     const inView = isSamePath(videoData.value?.path, path)
-    // A playlist can hold one video twice: the next one is another video, or the route would not change.
-    const next = list.slice(list.findIndex(v => isSamePath(v.path, path)) + 1).find(v => !isVideoFor(v, props.videoId))
+    // Looked up while the deleted video is still in the list.
+    const next = nextVideo(displayVideos.value, props.videoId)
     playlistVideos.value = withoutVideo(playlistVideos.value, path)
     shuffledVideos.value = shuffledVideos.value.filter(v => !isSamePath(v.path, path))
     if (!inView) return
