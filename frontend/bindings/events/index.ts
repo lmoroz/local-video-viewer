@@ -18,3 +18,8 @@ export const DownloadsState = "downloads:state";
  */
 export const FavoritesChanged = "favorites:changed";
 
+/**
+ * Name of the custom event "library:video-deleted".
+ */
+export const LibraryVideoDeleted = "library:video-deleted";
+

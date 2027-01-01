@@ -39,7 +39,8 @@ func main() {
 	if err != nil {
 		log.Fatal(err)
 	}
-	server := api.New(library.NewIndexer(cache, 0), slog.Default())
+	indexer := library.NewIndexer(cache, 0)
+	server := api.New(indexer, slog.Default())
 	if err := server.StartMedia(); err != nil {
 		// Media then goes through the asset server in capped ranges: it works,
 		// but seeking right after load is slow on large files.
@@ -80,6 +81,7 @@ func main() {
 			application.NewService(&desktop.DialogService{}),
 			application.NewService(desktop.NewDownloadService(manager)),
 			application.NewService(desktop.NewFavoritesService(favs)),
+			application.NewService(desktop.NewLibraryService(indexer, server.Allowed, manager, slog.Default())),
 		},
 		Assets: application.AssetOptions{
 			Handler:    application.AssetFileServerFS(assets),

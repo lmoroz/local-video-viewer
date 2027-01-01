@@ -153,6 +153,34 @@ export interface CurrentVideo {
 }
 
 /**
+ * DeletedVideo marks a video the user deleted in the app. What keeps yt-dlp
+ * from downloading it again is its line in archive.txt; the mark tells it from
+ * a downloaded video there, so the app can list it and take the line back.
+ */
+export interface DeletedVideo {
+    /**
+     * Extractor and VideoID are the line in archive.txt ("youtube", the ID).
+     */
+    "extractor": string;
+    "videoId": string;
+    "title": string;
+
+    /**
+     * ParentDir is the folder yt-dlp runs in, with archive.txt.
+     */
+    "parentDir": string;
+
+    /**
+     * PlaylistID is the playlist the video was deleted from, as the library
+     * knows it (library.Playlist.ID); SubscriptionID as Subscription.PlaylistID
+     * (they differ for channel tabs and other sites), "" without a URL.
+     */
+    "playlistId": string;
+    "subscriptionId"?: string;
+    "deletedAt": string;
+}
+
+/**
  * Entry is a video of a playlist.
  */
 export interface Entry {
@@ -368,4 +396,10 @@ export interface Subscription {
     "auto"?: boolean;
     "addedAt": string;
     "lastCheck"?: CheckSummary | null;
+
+    /**
+     * Deleted counts the videos the user deleted in the app. It is not stored:
+     * Store.Subscriptions counts the marks (DeletedVideo).
+     */
+    "deleted"?: number;
 }

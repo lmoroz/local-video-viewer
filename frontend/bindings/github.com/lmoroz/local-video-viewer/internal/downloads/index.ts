@@ -5,6 +5,7 @@ export type {
     CheckResult,
     CheckSummary,
     CurrentVideo,
+    DeletedVideo,
     Entry,
     FinishedJob,
     ImportConflict,
