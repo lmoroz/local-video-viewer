@@ -2,6 +2,16 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.8.1] — 2027-01-02 00:53
+
+### Fixed
+
+- Auto-play with a playlist that holds one video twice (two files with the same YouTube ID) ([#84](https://github.com/lmoroz/local-video-viewer/issues/84)). It stopped when the copies stood in a row, and played the same videos in a circle when they stood apart; the same in the mini-player, with shuffle on and after deleting the video in view. Every video now plays once, at its first place in the list.
+
+### Changed
+
+- Version 2.8.1 in `frontend/package.json` and `build/config.yml`.
+
 ## [2.8.0] — 2027-01-02 00:41
 
 ### Added
