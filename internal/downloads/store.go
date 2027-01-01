@@ -129,12 +129,16 @@ type Subscription struct {
 	Auto      bool          `json:"auto,omitempty"`
 	AddedAt   time.Time     `json:"addedAt"`
 	LastCheck *CheckSummary `json:"lastCheck,omitempty"`
+	// Deleted counts the videos the user deleted in the app. It is not stored:
+	// Store.Subscriptions counts the marks (DeletedVideo).
+	Deleted int `json:"deleted,omitempty"`
 }
 
 type storeFile struct {
 	Version       int            `json:"version"`
 	Settings      Settings       `json:"settings"`
 	Subscriptions []Subscription `json:"subscriptions"`
+	Deleted       []DeletedVideo `json:"deleted,omitempty"`
 }
 
 // Store holds the subscriptions and settings and writes every change to disk
@@ -147,6 +151,7 @@ type Store struct {
 	mu       sync.Mutex
 	settings Settings
 	subs     []Subscription // in the order they were added
+	deleted  []DeletedVideo // videos deleted in the app, in that order
 	rev      int            // bumped on every committed change
 }
 
@@ -184,8 +189,10 @@ func OpenStore(file string, log *slog.Logger) (*Store, error) {
 		if sub.PlaylistID == "" || slices.ContainsFunc(s.subs, func(x Subscription) bool { return x.PlaylistID == sub.PlaylistID }) {
 			continue
 		}
+		sub.Deleted = 0
 		s.subs = append(s.subs, sub)
 	}
+	s.deleted = f.Deleted
 	return s, nil
 }
 
@@ -233,6 +240,7 @@ func (s *Store) Subscriptions() []Subscription {
 	out := make([]Subscription, len(s.subs))
 	for i, sub := range s.subs {
 		out[i] = sub.clone()
+		out[i].Deleted = s.countDeleted(sub)
 	}
 	return out
 }
@@ -348,20 +356,25 @@ func (s *Store) index(id string) int {
 	return slices.IndexFunc(s.subs, func(x Subscription) bool { return x.PlaylistID == id })
 }
 
-// commit writes the new state and adopts it only when the write succeeded,
-// so memory and disk never disagree. Callers hold s.mu.
+// commit writes new settings and subscriptions. Callers hold s.mu.
 func (s *Store) commit(settings Settings, subs []Subscription) error {
+	return s.write(settings, subs, s.deleted)
+}
+
+// write writes the new state and adopts it only when the write succeeded,
+// so memory and disk never disagree. Callers hold s.mu.
+func (s *Store) write(settings Settings, subs []Subscription, deleted []DeletedVideo) error {
 	if subs == nil {
 		subs = []Subscription{}
 	}
-	raw, err := json.MarshalIndent(storeFile{Version: storeFormatVersion, Settings: settings, Subscriptions: subs}, "", "  ")
+	raw, err := json.MarshalIndent(storeFile{Version: storeFormatVersion, Settings: settings, Subscriptions: subs, Deleted: deleted}, "", "  ")
 	if err != nil {
 		return fmt.Errorf("download store: encode: %w", err)
 	}
 	if err := atomicfile.Write(s.file, raw); err != nil {
 		return fmt.Errorf("download store: %w", err)
 	}
-	s.settings, s.subs = settings, subs
+	s.settings, s.subs, s.deleted = settings, subs, deleted
 	s.rev++
 	return nil
 }

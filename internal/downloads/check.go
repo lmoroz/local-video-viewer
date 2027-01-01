@@ -78,6 +78,8 @@ type CheckResult struct {
 	// skip are the IDs of the unavailable videos that are not in archive.txt:
 	// the download asks yt-dlp to pass over them (see YtDlp.Download).
 	skip []string
+	// onDisk are the IDs of the downloaded videos in the playlist folder.
+	onDisk []string
 }
 
 // Summary is the persisted form of the result.
@@ -198,6 +200,7 @@ func Check(ctx context.Context, r Runner, sub Subscription) (CheckResult, error)
 			return CheckResult{}, err
 		}
 		res.Local = len(videos)
+		res.onDisk = downloadedIDs(videos)
 		for _, v := range videos {
 			if v.ID != "" && !available[v.ID] {
 				res.LocalOnly++
@@ -232,13 +235,18 @@ func LocalVideos(dir string) ([]LocalVideo, error) {
 		if e.IsDir() || !slices.Contains(videoExts, strings.ToLower(filepath.Ext(name))) {
 			continue
 		}
-		v := LocalVideo{Name: name}
-		if m := idInName.FindAllStringSubmatch(strings.TrimSuffix(name, filepath.Ext(name)), -1); len(m) > 0 {
-			v.ID = m[len(m)-1][1]
-		}
-		out = append(out, v)
+		out = append(out, LocalVideo{Name: name, ID: idOfName(name)})
 	}
 	return out, nil
+}
+
+// idOfName is the last [id] in a video's file name, "" when there is none.
+func idOfName(name string) string {
+	m := idInName.FindAllStringSubmatch(strings.TrimSuffix(name, filepath.Ext(name)), -1)
+	if len(m) == 0 {
+		return ""
+	}
+	return m[len(m)-1][1]
 }
 
 // IsPlaylistInaccessible reports a check error saying the playlist does not
