@@ -92,7 +92,7 @@
     <div class="overflow-y-auto custom-scrollbar flex-1">
       <router-link
         v-for="video in videos"
-        :key="video.originalIndex"
+        :key="video.path"
         :ref="
           el => {
             if (el) itemRefs[videoKey(video)] = el.$el

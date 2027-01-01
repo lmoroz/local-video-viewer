@@ -151,6 +151,12 @@
         variant="overlay"
         reveal
         class="card__star" />
+      <!-- Other actions of the page on the video, next to the star -->
+      <div
+        v-if="$slots.actions"
+        class="card__actions">
+        <slot name="actions" />
+      </div>
     </div>
   </div>
 </template>
@@ -276,7 +282,7 @@
     @apply top-2 left-2;
   }
 
-  /* The thumbnail's box over the link, above the decorators (z-30); only the star takes clicks. */
+  /* The thumbnail's box over the link, above the decorators (z-30); only the star and the actions take clicks. */
   .card__overlay {
     @apply absolute inset-x-0 top-0 aspect-video pointer-events-none;
     z-index: 40;
@@ -285,5 +291,9 @@
   /* Bottom left, clear of the progress bar; the duration is bottom right, the watched mark top right. */
   .card__star {
     @apply absolute bottom-3 left-2 pointer-events-auto;
+  }
+
+  .card__actions {
+    @apply absolute bottom-3 left-12 flex gap-2 pointer-events-auto;
   }
 </style>

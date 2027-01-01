@@ -1,10 +1,12 @@
 <script setup>
-  import { ref, computed, onMounted } from 'vue'
+  import { ref, computed, onMounted, useTemplateRef } from 'vue'
   import { useRouter } from 'vue-router'
   import api from '@/shared/api'
   import { formatDuration, formatDate, sortVideos } from '@/shared/lib/utils.js'
   import { viewOptions } from '@/entities/settings/model/useSettings'
   import { videoKey } from '@/entities/video/model/progress'
+  import { onVideoDeleted, withoutVideo } from '@/entities/video/model/deletion'
+  import { useDeletedVideos } from '@/features/video/delete/model/useDeletedVideos'
   import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
   import { useScrollRestoration } from '@/shared/lib/scrollRestoration'
 
@@ -44,6 +46,12 @@
   const sortedVideos = computed(() => {
     return sortVideos(videos.value, sortBy.value)
   })
+
+  // Deleting a video: the row goes away with the event, whichever window deleted it.
+  const deleteDialog = useTemplateRef('deleteDialog')
+  const deletedDialog = useTemplateRef('deletedDialog')
+  const { deletedVideos, allowDownload } = useDeletedVideos(props.dir, props.id)
+  onVideoDeleted(({ path }) => (videos.value = withoutVideo(videos.value, path)))
 
   // Back from a video returns to where the list was scrolled.
   useScrollRestoration(() => !loading.value)
@@ -140,6 +148,15 @@
             <h2 class="font-bold text-lg mb-2 text-white">{{ playlistTitle }}</h2>
             <p class="text-gray-400">{{ videos.length }} videos</p>
             <p class="text-gray-400 text-sm">{{ formatDuration(totalDuration) }}</p>
+            <button
+              v-if="deletedVideos.length"
+              type="button"
+              class="mt-1 text-sm text-gray-400 hover:text-white cursor-pointer"
+              title="Videos deleted in the app: yt-dlp skips them"
+              @click="deletedDialog.open()">
+              <i class="bi bi-cloud-slash me-1" />
+              {{ deletedVideos.length }} deleted
+            </button>
 
             <PlaylistSortSelect
               :playlist-id="props.id"
@@ -173,11 +190,17 @@
           <div class="grid grid-cols-1 @lg:grid-cols-2 @2xl:grid-cols-3 gap-6">
             <ListCard
               v-for="video in sortedVideos"
-              :key="video.originalIndex"
+              :key="video.path"
               :data="video"
               :position="video.originalIndex + 1"
               :playlist-title="playlistTitle"
-              :to="videoRoute(video)" />
+              :to="videoRoute(video)">
+              <template #actions>
+                <DeleteVideoButton
+                  variant="overlay"
+                  @click="deleteDialog.open(video)" />
+              </template>
+            </ListCard>
           </div>
         </div>
 
@@ -188,11 +211,11 @@
           <div class="space-y-4">
             <div
               v-for="video in sortedVideos"
-              :key="video.originalIndex"
+              :key="video.path"
               class="star-host relative">
               <router-link
                 :to="videoRoute(video)"
-                class="shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex cursor-pointer pe-12">
+                class="shadow-sm hover:shadow-md transition-all duration-200 overflow-hidden flex cursor-pointer pe-24">
                 <!-- Numbering -->
                 <div class="w-12 flex-shrink-0 flex items-center justify-center text-gray-500 font-mono text-lg font-bold">
                   {{ video.originalIndex + 1 }}
@@ -236,14 +259,16 @@
                   </div>
                 </div>
               </router-link>
-              <!-- Over the right end of the row (pe-12), a sibling of the link: no button inside a link -->
-              <StarToggle
-                :video="video"
-                :dir="props.dir"
-                :playlist-id="props.id"
-                :playlist-title="playlistTitle"
-                reveal
-                class="absolute right-3 top-1/2 -translate-y-1/2" />
+              <!-- Over the right end of the row (pe-24), siblings of the link: no button inside a link -->
+              <div class="absolute right-3 top-1/2 -translate-y-1/2 flex gap-1">
+                <DeleteVideoButton @click="deleteDialog.open(video)" />
+                <StarToggle
+                  :video="video"
+                  :dir="props.dir"
+                  :playlist-id="props.id"
+                  :playlist-title="playlistTitle"
+                  reveal />
+              </div>
             </div>
           </div>
         </div>
@@ -264,5 +289,14 @@
           class="animate-spin rounded-full h-6 w-6 border-b-2 border-white" />
       </button>
     </div>
+
+    <DeleteVideoDialog
+      ref="deleteDialog"
+      :dir="props.dir"
+      :playlist-id="props.id" />
+    <DeletedVideosDialog
+      ref="deletedDialog"
+      :videos="deletedVideos"
+      :allow="allowDownload" />
   </div>
 </template>

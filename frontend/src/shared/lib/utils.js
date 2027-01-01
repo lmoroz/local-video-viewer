@@ -44,6 +44,18 @@ const formatTime = seconds => {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`
 }
 
+const formatBytes = bytes => {
+  if (!bytes) return ''
+  const units = ['B', 'KB', 'MB', 'GB']
+  let value = bytes
+  let unit = 0
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024
+    unit++
+  }
+  return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
+}
+
 const formatDate = dateStr => {
   if (!dateStr || dateStr.length !== 8) return dateStr
   const y = dateStr.substring(0, 4)
@@ -69,4 +81,4 @@ const sortVideos = (videos, sortBy) => {
   }
 }
 
-export { formatDuration, formatDescription, formatTime, formatDate, sortVideos }
+export { formatDuration, formatDescription, formatTime, formatBytes, formatDate, sortVideos }

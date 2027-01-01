@@ -425,6 +425,8 @@
     const code = e.code || codeFromKey(e.key)
     const action = hotkeys[code]
     if (!action || isTypingTarget(e.target)) return
+    // A modal dialog over the page (deleting the video) has the keys: Space presses its button.
+    if (document.querySelector('dialog:modal')) return
     e.preventDefault()
     if (e.repeat && !repeatableHotkeys.has(code)) return
     action()
