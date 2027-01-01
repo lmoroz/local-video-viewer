@@ -5,6 +5,7 @@
   import { settings, viewOptions } from '@/entities/settings/model/useSettings'
   import { normalizePath } from '@/shared/lib/libraryPath'
   import { useScrollRestoration } from '@/shared/lib/scrollRestoration'
+  import { isSamePath, onVideoDeleted } from '@/entities/video/model/deletion'
 
   defineOptions({
     name: 'HomePage'
@@ -200,6 +201,18 @@
       loading.value = false
     }
   }
+
+  // The page is kept alive with its lists: a video deleted on another page leaves them without a reload.
+  onVideoDeleted(({ path, folder }) => {
+    const isOther = video => !isSamePath(video.path, path)
+    allVideos.value = allVideos.value.filter(isOther)
+    searchResults.value = searchResults.value.filter(isOther)
+    playlists.value = playlists.value.map(playlist =>
+      isSamePath(normalizePath(`${currentPath.value}\\${playlist.name}`), folder)
+        ? { ...playlist, videoCount: Math.max(playlist.videoCount - 1, 0) }
+        : playlist
+    )
+  })
 
   const handlePathSearch = path => {
     loadPlaylists(path)

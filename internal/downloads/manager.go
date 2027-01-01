@@ -224,6 +224,13 @@ func (m *Manager) checkAndQueue(ctx context.Context, id string, force bool) (Che
 		m.log.Warn("downloads: check failed", "playlist", id, "err", err)
 		return CheckResult{}, err
 	}
+	// A deleted video that is back in the folder (restored from the Recycle
+	// Bin) is a downloaded one again.
+	if err := m.store.RemoveDeleted(func(v DeletedVideo) bool {
+		return v.SubscriptionID == id && samePath(v.ParentDir, sub.ParentDir) && slices.Contains(res.onDisk, v.VideoID)
+	}); err != nil {
+		m.log.Error("downloads: cannot drop the marks of restored videos", "playlist", id, "err", err)
+	}
 	if !res.FolderMismatch && (force || sub.Auto) {
 		m.queue.Enqueue(sub, res)
 	}

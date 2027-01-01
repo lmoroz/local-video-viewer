@@ -7,6 +7,7 @@
     queuedVideos,
     runningJobs
   } from '@/entities/downloads/model/useDownloads'
+  import { formatBytes } from '@/shared/lib/utils.js'
 
   const showFinished = ref(false)
 
@@ -64,18 +65,6 @@
       default:
         return { icon: 'bi-search', text: c.items > 1 ? `Preparing item ${c.item} of ${c.items}…` : 'Preparing…' }
     }
-  }
-
-  const formatBytes = bytes => {
-    if (!bytes) return ''
-    const units = ['B', 'KB', 'MB', 'GB']
-    let value = bytes
-    let unit = 0
-    while (value >= 1024 && unit < units.length - 1) {
-      value /= 1024
-      unit++
-    }
-    return `${value.toFixed(unit === 0 ? 0 : 1)} ${units[unit]}`
   }
 
   const formatTime = iso => (iso ? new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : '')

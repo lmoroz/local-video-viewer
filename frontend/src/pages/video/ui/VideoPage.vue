@@ -1,10 +1,11 @@
 <script setup>
-  import { ref, computed, shallowRef, watch } from 'vue'
+  import { ref, computed, shallowRef, useTemplateRef, watch } from 'vue'
   import { useRouter } from 'vue-router'
   import { useElementSize } from '@vueuse/core'
   import api from '@/shared/api'
   import { settings } from '@/entities/settings/model/useSettings'
   import { isVideoFor, markWatched, videoKey } from '@/entities/video/model/progress'
+  import { isSamePath, onVideoDeleted, withoutVideo } from '@/entities/video/model/deletion'
   import {
     addBookmark,
     bookmarksOf,
@@ -14,6 +15,7 @@
     startFavorites,
     updateBookmark
   } from '@/entities/favorites/model/useFavorites'
+  import { goBack } from '@/shared/lib/backNavigation'
   import { formatTime, sortVideos } from '@/shared/lib/utils.js'
   import { usePlaylistSort } from '@/features/playlist/sort/model/usePlaylistSort'
   import { useMiniPlayer } from '@/features/mini-player/model/useMiniPlayer'
@@ -91,25 +93,44 @@
     isShuffled.value = false
   })
 
+  // Moves on to another video of the playlist. On an overlay page navigating would take the user off it. Replacing
+  // the entry keeps Back on the page the first video was opened from.
+  const playVideo = video => {
+    const location = {
+      name: 'Video',
+      params: { videoId: videoKey(video), playlistId: props.playlistId },
+      query: { dir: props.dir }
+    }
+    if (isMini.value) playNextInMiniPlayer(location, video.title)
+    else router.replace(location)
+  }
+
   const handleVideoEnd = () => {
     // The route's videoId is the progress key the player saves under.
     markWatched(props.videoId, Math.max(duration.value || 0, videoData.value?.duration || 0))
     if (autoPlay.value) {
       const nextIndex = currentVideoIndex.value + 1
-      if (nextIndex < displayVideos.value.length) {
-        const nextVideo = displayVideos.value[nextIndex]
-        const next = {
-          name: 'Video',
-          params: { videoId: videoKey(nextVideo), playlistId: props.playlistId },
-          query: { dir: props.dir }
-        }
-        // Navigating would take the user off the overlay page. Replacing the entry keeps Back on the page
-        // the first video was opened from.
-        if (isMini.value) playNextInMiniPlayer(next, nextVideo.title)
-        else router.replace(next)
-      }
+      if (nextIndex < displayVideos.value.length) playVideo(displayVideos.value[nextIndex])
     }
   }
+
+  // A deleted video leaves the list, whichever window deleted it. When it is the one in view, the page goes on to the
+  // next video with Auto-play on, and back to where the video was opened from with it off or after the last one.
+  const deleteDialog = useTemplateRef('deleteDialog')
+  onVideoDeleted(({ path }) => {
+    const list = displayVideos.value
+    const inView = isSamePath(videoData.value?.path, path)
+    // A playlist can hold one video twice: the next one is another video, or the route would not change.
+    const next = list.slice(list.findIndex(v => isSamePath(v.path, path)) + 1).find(v => !isVideoFor(v, props.videoId))
+    playlistVideos.value = withoutVideo(playlistVideos.value, path)
+    shuffledVideos.value = shuffledVideos.value.filter(v => !isSamePath(v.path, path))
+    if (!inView) return
+    if (autoPlay.value && next) playVideo(next)
+    else if (isMini.value) closeMiniPlayer()
+    else goBack(router)
+  })
+  // In the mini-player the page is hidden, and a modal dialog in it would block the page in view unseen.
+  watch(isMini, mini => mini && deleteDialog.value?.close())
 
   // Why the route's video cannot be shown: '' while it loads or plays, 'video' when the playlist has no such video
   // (renamed, deleted, an old link), 'playlist' when the playlist or its library folder cannot be read.
@@ -283,6 +304,9 @@
               <i class="bi bi-bookmark-plus" />
               Bookmark
             </button>
+            <DeleteVideoButton
+              variant="pill"
+              @click="deleteDialog.open(videoData)" />
           </template>
         </VideoInfo>
 
@@ -336,6 +360,11 @@
           class="max-height" />
       </div>
     </div>
+
+    <DeleteVideoDialog
+      ref="deleteDialog"
+      :dir="props.dir"
+      :playlist-id="props.playlistId" />
   </div>
 </template>
 

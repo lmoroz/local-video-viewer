@@ -429,6 +429,13 @@
                 title="Premieres and streams that have not started">
                 +{{ sub.lastCheck.upcoming }} soon
               </div>
+              <div
+                v-if="col.key === 'local' && sub.deleted"
+                class="text-xs text-gray-500"
+                :title="`${sub.deleted} deleted in the app: yt-dlp skips them; the playlist page lists them`">
+                <i class="bi bi-cloud-slash" />
+                {{ sub.deleted }}
+              </div>
             </td>
             <td class="py-2 pl-2 pr-2 min-w-0">
               <div

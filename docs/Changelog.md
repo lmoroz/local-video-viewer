@@ -2,6 +2,19 @@
 
 2.0.0 replaces the Electron + Express/TypeScript app (1.2.0) with Wails v3 + Go ([#1](https://github.com/lmoroz/local-video-viewer/issues/1)); the entries dated 2026-12-04/05 below are its steps.
 
+## [2.8.0] — 2027-01-02 00:41
+
+### Added
+
+- Deleting videos from the video page and from the playlist page, rows and grid ([#82](https://github.com/lmoroz/local-video-viewer/issues/82)). A confirmation names the files, their size and the `archive.txt` involved; the video and its metadata (`*.info.json`, `*.description`, thumbnails, subtitles) go to the Recycle Bin. When Windows cannot recycle the video (a path of 260+ characters, a drive without a bin), nothing is deleted until a second question is answered.
+- A deleted video is excluded from downloads, in the app and in manual `yt-dlp` runs: its ID is recorded in `archive.txt` of the folder yt-dlp runs in. The app marks it as deleted: the playlist page lists the deleted videos and can allow a download again, the Downloads table shows their number under "Disk".
+- Every open window drops a deleted video at once. The video page goes on to the next video with Auto-play on, and back to the page it was opened from with it off; the mini-player goes on or closes the same way.
+
+### Changed
+
+- The media server opens files with `FILE_SHARE_DELETE`, so a video can be deleted or renamed while it plays ([#82](https://github.com/lmoroz/local-video-viewer/issues/82)).
+- Player shortcuts are off while a modal dialog is open ([#82](https://github.com/lmoroz/local-video-viewer/issues/82)).
+
 ## [2.7.0] — 2026-12-19 16:08
 
 The frontend refactor ([#45](https://github.com/lmoroz/local-video-viewer/issues/45)).

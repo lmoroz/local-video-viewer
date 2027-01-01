@@ -39,3 +39,7 @@
 - [x] #75 Fixes from the QA pass: scroll anchor, mini-player Back label, Downloads sidebar and filter, window edge resize
 - [x] #77 Favorites fixes from the QA pass: double unstar, store write retry, videos without info.json
 - [x] #59 Docs and version 2.7.0
+
+## Library
+
+- [x] #82 Delete videos from the video and playlist pages and exclude them from yt-dlp downloads

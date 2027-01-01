@@ -7,6 +7,9 @@ import type { Events } from "@wailsio/runtime";
 
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
+import type * as desktop$0 from "../../../../lmoroz/local-video-viewer/internal/desktop/models.js";
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
 import type * as downloads$0 from "../../../../lmoroz/local-video-viewer/internal/downloads/models.js";
 // eslint-disable-next-line @typescript-eslint/ban-ts-comment
 // @ts-ignore: Unused imports
@@ -17,6 +20,7 @@ declare module "@wailsio/runtime" {
         interface CustomEvents {
             "downloads:state": downloads$0.State;
             "favorites:changed": favorites$0.Entry[] | null;
+            "library:video-deleted": desktop$0.VideoDeleted;
         }
     }
 }

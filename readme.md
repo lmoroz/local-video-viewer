@@ -67,6 +67,7 @@ A detailed description of the current state of the project and architecture
 - [Window](#window)
 - [Keyboard and mouse shortcuts](#keyboard-and-mouse-shortcuts)
 - [Downloads](#downloads)
+- [Deleting videos](#deleting-videos)
 - [Final result](#final-result)
 - [Launch and Build](#launch-and-build)
   - [Prerequisites](#prerequisites)
@@ -117,6 +118,7 @@ A detailed description of the current state of the project and architecture
 5. Remembers how far each video was watched and marks finished videos as watched.
 6. Keeps favorite videos and timecode bookmarks inside videos, across all libraries.
 7. Keeps the current video playing in a corner mini-player on the Downloads and Favorites pages.
+8. Deletes videos together with their metadata and keeps yt-dlp from downloading them again.
 
 ### Home page
 
@@ -167,7 +169,7 @@ A detailed description of the current state of the project and architecture
    The sort is remembered per playlist and shared with the playlist sidebar of the video page: changing it on either page re-sorts both, and autoplay follows the order shown.
 5. The playlist card switches the list between rows and a grid of video cards (with the position in the playlist); the choice is remembered.
    The card with the sort and view controls stays in view while the list scrolls.
-6. Every video shows its viewing progress and a "✓ Watched" mark once finished; the star in a row adds the video to Favorites.
+6. Every video shows its viewing progress and a "✓ Watched" mark once finished; the star in a row adds the video to Favorites, the bin deletes it (see [Deleting videos](#deleting-videos)).
 
 #### Example of a playlist page
 
@@ -193,7 +195,8 @@ A detailed description of the current state of the project and architecture
 10. **Volume**: the mouse wheel over the speaker button or the volume slider changes it in 5 % steps; mute keeps the volume and restores it.
 11. The playlist sidebar has the same sort control as the playlist page, a shuffle button and Auto-play.
 12. The star next to the author adds the video to Favorites; bookmarks mark moments of the video (see [Favorites and bookmarks](#favorites-and-bookmarks)).
-13. Links in the description open in the system browser; the description is shown as plain text, whatever markup it contains.
+13. The "Delete" button deletes the video from disk (see [Deleting videos](#deleting-videos)).
+14. Links in the description open in the system browser; the description is shown as plain text, whatever markup it contains.
 
 #### Example of the video viewing page
 
@@ -274,6 +277,19 @@ The cloud button in the window title bar opens the Downloads page and shows how 
    If both folders exist, nothing is renamed or downloaded and the playlist is shown as a conflict.
 5. **Check on start** (setting, on by default): the subscriptions are checked in the background after the app starts; playlists checked less than N hours ago (setting, 6 by default) are skipped.
 6. Closing the app stops every running yt-dlp together with its child processes; an interrupted video continues on the next download.
+
+## Deleting videos
+
+1. The bin in a playlist row or on a card of the playlist page (on hover) and the "Delete" button on the video page ask for a confirmation, then move the video with its metadata (`*.info.json`, `*.description`, thumbnail, subtitles) to the Recycle Bin.
+   Other files next to it, such as LosslessCut projects and cuts, stay.
+2. When Windows cannot move the video to the Recycle Bin (its path has 260 characters or more, the drive has no bin), the app asks again before deleting it permanently.
+3. yt-dlp does not download a deleted video again, neither from the app nor by hand: its ID is recorded in `archive.txt` in the folder that holds the playlist folder, so the config needs `--download-archive archive.txt`.
+4. The playlist card shows how many videos were deleted ("2 deleted"); a click lists them, and "Allow download" lets yt-dlp download one again after the next check.
+   The Downloads table shows the same number under "Disk".
+5. A video restored from the Recycle Bin is an ordinary downloaded video again.
+6. After deleting the video being watched, the page goes on to the next one with Auto-play on, and back with it off.
+7. A favorite video stays in Favorites with its bookmarks, marked as unavailable.
+8. A video that a running yt-dlp is downloading, or is about to, cannot be deleted until the playlist finishes or is cancelled.
 
 ## Final result
 
